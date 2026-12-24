@@ -1,0 +1,18 @@
+[
+  { "id": "shakhtar", "name": "Шахтар", "city": "Донецьк", "code": "ШАХ", "strength": 82, "colors": ["#f26522", "#111111"], "crest": { "shape": "circle", "pattern": "halves" } },
+  { "id": "dynamo", "name": "Динамо", "city": "Київ", "code": "ДИН", "strength": 80, "colors": ["#ffffff", "#0b4ea2"], "crest": { "shape": "shield", "pattern": "sash" } },
+  { "id": "polissya", "name": "Полісся", "city": "Житомир", "code": "ПОЛ", "strength": 72, "colors": ["#0f7a3d", "#ffd400"], "crest": { "shape": "hexagon", "pattern": "chief" } },
+  { "id": "lnz", "name": "ЛНЗ", "city": "Черкаси", "code": "ЛНЗ", "strength": 70, "colors": ["#5b2a86", "#ffffff"], "crest": { "shape": "swiss", "pattern": "hoops" } },
+  { "id": "kryvbas", "name": "Кривбас", "city": "Кривий Ріг", "code": "КРИ", "strength": 68, "colors": ["#c8102e", "#ffffff"], "crest": { "shape": "diamond", "pattern": "stripes" } },
+  { "id": "karpaty", "name": "Карпати", "city": "Львів", "code": "КАР", "strength": 67, "colors": ["#00843d", "#ffffff"], "crest": { "shape": "circle", "pattern": "chief" } },
+  { "id": "kharkiv", "name": "Харків", "city": "Харків", "code": "ХАР", "strength": 66, "colors": ["#ffd100", "#003da5"], "crest": { "shape": "swiss", "pattern": "sash" } },
+  { "id": "zorya", "name": "Зоря", "city": "Луганськ", "code": "ЗОР", "strength": 65, "colors": ["#111111", "#ffffff"], "crest": { "shape": "shield", "pattern": "stripes" } },
+  { "id": "kolos", "name": "Колос", "city": "Ковалівка", "code": "КОЛ", "strength": 64, "colors": ["#ffcc00", "#111111"], "crest": { "shape": "hexagon", "pattern": "stripes" } },
+  { "id": "veres", "name": "Верес", "city": "Рівне", "code": "ВЕР", "strength": 60, "colors": ["#d71920", "#111111"], "crest": { "shape": "shield", "pattern": "hoops" } },
+  { "id": "chornomorets", "name": "Чорноморець", "city": "Одеса", "code": "ЧОР", "strength": 60, "colors": ["#1557b0", "#0a1630"], "crest": { "shape": "circle", "pattern": "stripes" } },
+  { "id": "obolon", "name": "Оболонь", "city": "Київ", "code": "ОБЛ", "strength": 58, "colors": ["#0a8f4d", "#f2f2f2"], "crest": { "shape": "diamond", "pattern": "halves" } },
+  { "id": "bukovyna", "name": "Буковина", "city": "Чернівці", "code": "БУК", "strength": 58, "colors": ["#f7c600", "#1a1a1a"], "crest": { "shape": "swiss", "pattern": "chief" } },
+  { "id": "epitsentr", "name": "Епіцентр", "city": "Кам'янець-Подільський", "code": "ЕПЦ", "strength": 57, "colors": ["#0057b8", "#ff7a00"], "crest": { "shape": "hexagon", "pattern": "sash" } },
+  { "id": "livyi-bereh", "name": "Лівий Берег", "city": "Київ", "code": "ЛІБ", "strength": 57, "colors": ["#1e90d6", "#ffffff"], "crest": { "shape": "circle", "pattern": "hoops" } },
+  { "id": "kudrivka", "name": "Кудрівка", "city": "Кудрівка", "code": "КУД", "strength": 56, "colors": ["#7a1f3d", "#f5d36b"], "crest": { "shape": "shield", "pattern": "halves" } }
+]
