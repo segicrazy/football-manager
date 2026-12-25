@@ -82,7 +82,7 @@ describe('state and saves', () => {
     let state = reducer(initialState(), { type: 'addMatch', homeId: 'dynamo', awayId: 'shakhtar' });
     const season = () => state.seasons['ukr-premier'];
     const { id } = season().matches[0];
-    expect(canPair(season(), 1, 'dynamo', 'zorya')).toBe(false);
+    expect(canPair(season().matches, 1, 'dynamo', 'zorya')).toBe(false);
     state = reducer(state, { type: 'setScore', id, side: 'home', goals: 2 });
     state = reducer(state, { type: 'setScore', id, side: 'away', goals: 0 });
     state = reducer(state, { type: 'updatePair', id, homeId: 'shakhtar', awayId: 'dynamo' });

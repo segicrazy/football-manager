@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, leagues, teams } from '../../data';
+import { COUNTRIES } from '../../data/countries';
 import { seasonLabel } from '../../domain/season';
 import { computeTeamStats, seasonYears, summaryOnlySeasons, type StatsFilter, type TeamStats } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
@@ -28,8 +29,8 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 
 const COMPETITIONS: { id: StatsFilter['competition']; label: string }[] = [
   { id: 'all', label: 'Усі турніри' },
-  { id: 'league', label: 'УПЛ' },
-  { id: 'cup', label: 'Кубок' },
+  { id: 'league', label: 'Ліга' },
+  { id: 'cup', label: 'Кубки' },
   { id: 'supercup', label: 'Суперкубок' },
   { id: 'friendly', label: 'Товариські' },
 ];
@@ -38,18 +39,21 @@ const COMPETITIONS: { id: StatsFilter['competition']; label: string }[] = [
 const isText = (key: SortKey) => key === 'name' || key === 'country' || key === 'league';
 
 const leagueOf = (teamId: string) => [...leagues.values()].find((l) => l.teamIds.includes(teamId));
+const countryName = (teamId: string) => COUNTRIES.find((c) => c.id === getTeam(teamId).country)?.name;
 
 export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId: string) => void }) {
   const [filter, setFilter] = useState<StatsFilter>({ competition: 'all', season: 'all' });
   const [sort, setSort] = useState<{ key: SortKey; reversed: boolean }>({ key: 'name', reversed: false });
 
-  const stats = computeTeamStats(state, [...teams.keys()], filter, (id) => getTeam(id).name);
+  const [country, setCountry] = useState(() => COUNTRIES.find((c) => c.leagueId === state.activeLeagueId)?.id ?? 'all');
+  const ids = [...teams.values()].filter((t) => country === 'all' || t.country === country).map((t) => t.id);
+  const stats = computeTeamStats(state, ids, filter);
   const rows = [...stats].map(([id, s]) => ({ team: getTeam(id), league: leagueOf(id), strength: strengthOf(state, id), stats: s }));
 
   const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.team.name.localeCompare(b.team.name, 'uk');
   // Команди без ліги йдуть у кінець.
   const groupOf = (r: (typeof rows)[number], key: 'country' | 'league') =>
-    (key === 'country' ? r.league?.country : r.league?.name) ?? 'яяя';
+    (key === 'country' ? countryName(r.team.id) : r.league?.name) ?? 'яяя';
   rows.sort((a, b) => {
     const { key, reversed } = sort;
     const main =
@@ -70,6 +74,14 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
   return (
     <div className="fade-in space-y-3">
       <div className="grid grid-cols-2 gap-2">
+        <select className="field col-span-2 w-full" aria-label="Країна" value={country} onChange={(e) => setCountry(e.target.value)}>
+          <option value="all">Усі країни</option>
+          {COUNTRIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
         <select
           className="field w-full"
           aria-label="Турнір"
@@ -120,7 +132,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
 
       {legacy > 0 && (
         <p className="rounded-xl bg-amber-950/60 p-3 text-sm text-amber-200">
-          Сезонів із архіву без списку матчів: {legacy}. З них враховано лише таблицю УПЛ і Суперкубок, без Кубка.
+          Сезонів із архіву без списку матчів: {legacy}. З них враховано лише таблицю ліги й Суперкубок, без кубків.
         </p>
       )}
 
@@ -152,7 +164,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
                       <span className="block font-medium whitespace-nowrap">{team.name}</span>
                       <span className={`block text-[10px] whitespace-nowrap ${sort.key === 'strength' ? 'text-emerald-400' : 'text-slate-500'}`}>
                         сила {strength}
-                        {sort.key === 'country' && league ? ` · ${league.country}` : ''}
+                        {sort.key === 'country' ? ` · ${countryName(team.id)}` : ''}
                         {sort.key === 'league' && league ? ` · ${league.name}` : ''}
                       </span>
                     </span>

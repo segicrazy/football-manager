@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getLeague } from '../data';
 import { initialState, reducer, strengthOf, type Action } from '../state/reducer';
 import { deserialize, serialize } from '../state/save';
-import { canClearRound, clearRound, createCup, drawCupRound, setScore } from './cup';
+import { canClearRound, clearRound, createCup, drawCupRound, setScore, stageName } from './cup';
 import { firstUnfinishedRound, seasonTable, superCupTie } from './season';
 import { computeTeamStats, headToHead, seasonYears, type StatsFilter } from './stats';
 import type { GameState } from './types';
@@ -113,7 +113,7 @@ describe('manual super cup pair', () => {
 });
 
 describe('continue button', () => {
-  const next = (s: GameState) => firstUnfinishedRound(league, season(s), 30);
+  const next = (s: GameState) => firstUnfinishedRound(16, season(s).matches, 30);
 
   it('points at the first round with missing matches or scores', () => {
     let state = initialState();
@@ -138,7 +138,7 @@ describe('clearing', () => {
   });
 
   it('clears a cup round but not one with later results', () => {
-    let cup = drawCupRound(createCup(), 0, league.teamIds, () => 0.4);
+    let cup = drawCupRound(createCup([8, 4, 2, 1].map((size, i) => ({ name: stageName(size), size, entrants: i === 0 ? league.teamIds : [] }))), 0, () => 0.4);
     cup.rounds[0].forEach((_, slot) => {
       cup = setScore(cup, 0, slot, { homeGoals: 1, awayGoals: 0 });
     });

@@ -1,86 +1,113 @@
-import { useState, type Dispatch } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { TeamCrest } from '../../components/TeamCrest';
-import { getLeague, getTeam } from '../../data';
-import { canClearRound, canDraw,cupWinner, hasScore, isLocked, ROUND_NAMES, ROUND_SIZES, winnerOf } from '../../domain/cup';
+import { getTeam, teams } from '../../data';
+import { countryOf } from '../../data/countries';
+import { canClearRound, canDraw, cupWinner, hasScore, isLocked, roundPool, winnerOf } from '../../domain/cup';
 import { isLeagueComplete, superCupTie } from '../../domain/season';
 import type { StandingRow } from '../../domain/standings';
-import type { Season } from '../../domain/types';
+import type { Cup, League, Season } from '../../domain/types';
 import type { Action } from '../../state/reducer';
 import { SuperCupEditor } from './SuperCupEditor';
 import { TieCard } from './TieCard';
 import { TieEditor } from './TieEditor';
 
-interface Props {
+/** id кубка країни або 'super'. */
+export type CupView = string;
+
+interface ScreenProps {
+  league: League;
   season: Season;
   rows: StandingRow[];
   dispatch: Dispatch<Action>;
   ask: Ask;
-}
-
-export type CupView = 'cup' | 'super';
-
-interface ScreenProps extends Props {
   view: CupView;
   onView: (view: CupView) => void;
 }
 
-export function CupScreen({ view, onView, season, rows, dispatch, ask }: ScreenProps) {
+/** Кубки та Суперкубок однієї країни. */
+export function CupScreen({ view, onView, league, season, rows, dispatch, ask }: ScreenProps) {
+  const country = countryOf(league.id);
+  // Після зміни країни у view може лишитися кубок іншої.
+  const def = country.cups.find((c) => c.id === view) ?? (view === 'super' ? undefined : country.cups[0]);
+
   return (
     <div className="space-y-3">
-      <div className="segmented mx-auto max-w-md grid-cols-2">
-        <button type="button" aria-pressed={view === 'cup'} onClick={() => onView('cup')}>
-          Кубок України
-        </button>
-        <button type="button" aria-pressed={view === 'super'} onClick={() => onView('super')}>
+      <div className="segmented mx-auto max-w-md grid-flow-col auto-cols-fr">
+        {country.cups.map((c) => (
+          <button key={c.id} type="button" aria-pressed={def?.id === c.id} onClick={() => onView(c.id)}>
+            {c.tab}
+          </button>
+        ))}
+        <button type="button" aria-pressed={!def} onClick={() => onView('super')}>
           Суперкубок
         </button>
       </div>
-      {view === 'cup' ? (
-        <Bracket season={season} dispatch={dispatch} ask={ask} />
+      {def ? (
+        <Bracket key={def.id} cup={season.cups[def.id]} cupId={def.id} name={def.name} dispatch={dispatch} ask={ask} />
       ) : (
-        <SuperCup season={season} rows={rows} dispatch={dispatch} />
+        <SuperCup league={league} season={season} rows={rows} dispatch={dispatch} />
       )}
     </div>
   );
 }
 
-function Bracket({ season, dispatch, ask }: Omit<Props, 'rows'>) {
-  const { cup } = season;
-  const { teamIds } = getLeague(season.leagueId);
+interface BracketProps {
+  cup: Cup;
+  cupId: string;
+  name: string;
+  dispatch: Dispatch<Action>;
+  ask: Ask;
+}
+
+export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
   // Відкриваємо перший раунд, де ще не всі переможці відомі.
   const [round, setRound] = useState(() => {
     const open = cup.rounds.findIndex((ties) => ties.some((t) => !winnerOf(t)));
-    return open < 0 ? ROUND_SIZES.length - 1 : open;
+    return open < 0 ? cup.rounds.length - 1 : open;
   });
   const [editing, setEditing] = useState<{ round: number; slot: number } | null>(null);
+  const current = Math.min(round, cup.rounds.length - 1);
+  // Раундів буває вісім: обраний прокручуємо в межі стрічки.
+  const activeTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const tab = activeTab.current;
+    const strip = tab?.parentElement;
+    if (tab && strip) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.clientWidth) / 2;
+  }, [current]);
   const winner = cupWinner(cup);
+  // Повне дерево має сенс лише для невеликої сітки без жеребів і нових учасників.
+  const tree =
+    !cup.redraw && cup.rounds.length <= 4 && cup.rounds[0].length <= 8 && cup.entrants.slice(1).every((e) => e.length === 0);
 
   const draw = (r: number) => {
-    const doDraw = () => dispatch({ type: 'cupDraw', round: r });
+    const doDraw = () => dispatch({ type: 'cupDraw', cupId, round: r });
     if (!cup.rounds[r].some(hasScore)) doDraw();
-    else ask(`Нове жеребкування ${ROUND_NAMES[r]} зітре рахунки цього раунду. Продовжити?`, doDraw);
+    else ask(`Нове жеребкування «${cup.names[r]}» зітре рахунки цього раунду. Продовжити?`, doDraw);
   };
 
   const clear = (r: number) =>
-    ask(`Очистити раунд «${ROUND_NAMES[r]}»?`, [
-      { label: 'Лише рахунки', run: () => dispatch({ type: 'cupClearRound', round: r, removePairs: false }) },
-      {
-        label: r === 0 ? 'Пари й рахунки' : 'Рахунки й пари за сіткою',
-        run: () => dispatch({ type: 'cupClearRound', round: r, removePairs: true }),
-      },
+    ask(`Очистити раунд «${cup.names[r]}»?`, [
+      { label: 'Лише рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: false }) },
+      { label: 'Пари й рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: true }) },
     ]);
+
+  const canAuto = (r: number) => {
+    const ties = cup.rounds[r];
+    if (ties.every((t) => !t.homeId && !t.awayId)) return canDraw(cup, r);
+    return ties.some((t) => t.homeId && t.awayId && !winnerOf(t));
+  };
 
   const controls = (r: number) => (
     <div className="grid grid-cols-2 gap-2">
-      <button type="button" className="btn" disabled={!canDraw(cup, r, teamIds)} onClick={() => draw(r)}>
+      <button type="button" className="btn" disabled={!canDraw(cup, r)} onClick={() => draw(r)}>
         🔀 Жереб
       </button>
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!cup.rounds[r].some((t) => t.homeId && t.awayId && !winnerOf(t))}
-        onClick={() => dispatch({ type: 'cupAutoRound', round: r })}
+        disabled={!canAuto(r)}
+        onClick={() => dispatch({ type: 'cupAutoRound', cupId, round: r })}
       >
         🎲 Авто
       </button>
@@ -94,68 +121,91 @@ function Bracket({ season, dispatch, ask }: Omit<Props, 'rows'>) {
     <TieCard
       tie={cup.rounds[r][slot]}
       locked={isLocked(cup, r, slot)}
-      onScore={(field, value) => dispatch({ type: 'cupSetScore', round: r, slot, field, value })}
-      onAuto={() => dispatch({ type: 'cupAutoScore', round: r, slot })}
-      onAutoPens={() => dispatch({ type: 'cupAutoPens', round: r, slot })}
-      onClear={() => dispatch({ type: 'cupClear', round: r, slot })}
+      onScore={(field, value) => dispatch({ type: 'cupSetScore', cupId, round: r, slot, field, value })}
+      onAuto={() => dispatch({ type: 'cupAutoScore', cupId, round: r, slot })}
+      onAutoPens={() => dispatch({ type: 'cupAutoPens', cupId, round: r, slot })}
+      onClear={() => dispatch({ type: 'cupClear', cupId, round: r, slot })}
       onEdit={() => setEditing({ round: r, slot })}
     />
   );
 
+  const joining = cup.entrants[current].length;
+  const waiting = roundPool(cup, current).length < 2 * cup.rounds[current].length;
+
   return (
-    <section aria-label="Сітка Кубка" className="space-y-3">
+    <section aria-label={name} className="space-y-3">
       {winner && (
-        <div className="card card-played flex items-center justify-center gap-3 p-3">
+        <div className="card card-played mx-auto flex max-w-md items-center justify-center gap-3 p-3">
           <span className="text-2xl">🏆</span>
           <TeamCrest team={getTeam(winner)} size={40} />
-          <p className="font-bold">{getTeam(winner).name} — володар Кубка</p>
+          <p className="font-bold">{getTeam(winner).name} — переможець</p>
         </div>
       )}
 
-      {/* Телефон: один раунд на екран */}
-      <div className="space-y-3 lg:hidden">
-        <div className="segmented grid-cols-4">
-          {ROUND_NAMES.map((name, r) => (
-            <button key={name} type="button" aria-pressed={round === r} onClick={() => setRound(r)}>
-              {name.replace(' фіналу', '')}
+      <button
+        type="button"
+        className="btn mx-auto flex w-full max-w-md"
+        disabled={!!winner}
+        onClick={() => dispatch({ type: 'cupAutoAll', cupId })}
+      >
+        ⏩ Дограти весь турнір
+      </button>
+
+      <div className={`space-y-3 ${tree ? 'lg:hidden' : ''}`}>
+        <div className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-1">
+          {cup.names.map((label, r) => (
+            <button
+              key={r}
+              ref={current === r ? activeTab : undefined}
+              type="button"
+              aria-pressed={current === r}
+              onClick={() => setRound(r)}
+              className={`min-h-10 flex-1 rounded-xl px-2.5 text-xs font-semibold whitespace-nowrap ${current === r ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
+            >
+              {label.replace(' фіналу', '')}
             </button>
           ))}
         </div>
-        {controls(round)}
-        <div key={round} className="fade-in grid gap-2 sm:grid-cols-2">
-          {cup.rounds[round].map((_, slot) => (
-            <div key={slot}>{card(round, slot)}</div>
+        <div className="mx-auto max-w-md">{controls(current)}</div>
+        <p className="text-center text-xs text-slate-400">
+          {cup.names[current]} · пар: {cup.rounds[current].length}
+          {joining > 0 && current > 0 ? ` · вступають команд: ${joining}` : ''}
+          {cup.redraw && waiting ? ' · спершу дограйте попередні раунди' : ''}
+        </p>
+        <div key={current} className="fade-in grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {cup.rounds[current].map((_, slot) => (
+            <div key={slot}>{card(current, slot)}</div>
           ))}
         </div>
       </div>
 
-      {/* Широкий екран: уся сітка */}
-      <div className="hidden overflow-x-auto pb-2 lg:block">
-        <div className="bracket">
-          {cup.rounds.map((ties, r) => (
-            <div key={r} className="bracket-round">
-              <h2 className="text-center text-sm font-bold text-slate-300">{ROUND_NAMES[r]}</h2>
-              {controls(r)}
-              <div className="bracket-ties">
-                {ties.map((_, slot) => (
-                  <div key={slot} className="bracket-cell">
-                    {card(r, slot)}
-                  </div>
-                ))}
+      {tree && (
+        <div className="hidden overflow-x-auto pb-2 lg:block">
+          <div className="bracket" style={{ minWidth: `${cup.rounds.length * 17}rem` }}>
+            {cup.rounds.map((ties, r) => (
+              <div key={r} className="bracket-round">
+                <h2 className="text-center text-sm font-bold text-slate-300">{cup.names[r]}</h2>
+                {controls(r)}
+                <div className="bracket-ties">
+                  {ties.map((_, slot) => (
+                    <div key={slot} className="bracket-cell">
+                      {card(r, slot)}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {editing && (
         <TieEditor
           cup={cup}
           {...editing}
-          teamIds={teamIds}
           onClose={() => setEditing(null)}
           onSave={(homeId, awayId) => {
-            dispatch({ type: 'cupSetPair', ...editing, homeId, awayId });
+            dispatch({ type: 'cupSetPair', cupId, ...editing, homeId, awayId });
             setEditing(null);
           }}
         />
@@ -164,9 +214,11 @@ function Bracket({ season, dispatch, ask }: Omit<Props, 'rows'>) {
   );
 }
 
-function SuperCup({ season, rows, dispatch }: Omit<Props, 'ask'>) {
+function SuperCup({ league, season, rows, dispatch }: Pick<ScreenProps, 'league' | 'season' | 'rows' | 'dispatch'>) {
+  const country = countryOf(league.id);
+  const { name, timing } = country.superCup;
   const tie = superCupTie(season, rows);
-  const complete = isLeagueComplete(getLeague(season.leagueId), season);
+  const complete = isLeagueComplete(league, season);
   const winner = tie && winnerOf(tie);
   const [editing, setEditing] = useState(false);
   const editButton = (
@@ -177,6 +229,7 @@ function SuperCup({ season, rows, dispatch }: Omit<Props, 'ask'>) {
   const editor = editing && (
     <SuperCupEditor
       tie={tie}
+      options={[...teams.values()].filter((t) => t.country === country.id)}
       manual={season.superPair !== null}
       onClose={() => setEditing(false)}
       onSave={(pair) => {
@@ -190,8 +243,8 @@ function SuperCup({ season, rows, dispatch }: Omit<Props, 'ask'>) {
     return (
       <div className="mx-auto max-w-md space-y-3">
         <p className="card p-6 text-center text-slate-400">
-          Суперкубок: чемпіон УПЛ проти володаря Кубка. Учасники з'являться, коли визначиться володар Кубка і буде
-          зіграний хоча б один матч УПЛ — або оберіть пару вручну.
+          {name}: чемпіон проти володаря Кубка. Учасники з'являться, коли визначиться володар Кубка і буде зіграний хоча б
+          один матч ліги — або оберіть пару вручну.
         </p>
         {editButton}
         {editor}
@@ -200,11 +253,15 @@ function SuperCup({ season, rows, dispatch }: Omit<Props, 'ask'>) {
   }
 
   return (
-    <section aria-label="Суперкубок України" className="mx-auto max-w-md space-y-3">
+    <section aria-label={name} className="mx-auto max-w-md space-y-3">
+      <h2 className="text-center font-bold">{name}</h2>
       {season.superPair && <p className="text-center text-sm text-slate-400">Пару обрано вручну.</p>}
-      {!season.superPair && !complete && (
+      {!season.superPair && timing === 'start' && (
+        <p className="text-center text-sm text-slate-400">Матч перед стартом сезону: за підсумками минулого.</p>
+      )}
+      {!season.superPair && timing === 'end' && !complete && (
         <p className="rounded-xl bg-amber-950/60 p-3 text-sm text-amber-200">
-          УПЛ ще не завершена: першим учасником зараз є лідер. Якщо пара зміниться, цей рахунок не зарахується.
+          Лігу ще не завершено: першим учасником зараз є лідер. Якщо пара зміниться, цей рахунок не зарахується.
         </p>
       )}
       <TieCard
@@ -214,7 +271,7 @@ function SuperCup({ season, rows, dispatch }: Omit<Props, 'ask'>) {
         onAutoPens={() => dispatch({ type: 'superAutoPens' })}
         onClear={() => dispatch({ type: 'superClear' })}
       />
-      {winner && <p className="text-center font-bold">🏆 {getTeam(winner).name} — володар Суперкубка</p>}
+      {winner && <p className="text-center font-bold">🏆 {getTeam(winner).name} — володар трофею</p>}
       {editButton}
       {editor}
     </section>

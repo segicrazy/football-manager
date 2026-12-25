@@ -1,4 +1,4 @@
-import type { Match } from './types';
+import type { Match, Tiebreak } from './types';
 
 export interface StandingRow {
   teamId: string;
@@ -56,14 +56,15 @@ function tally(teamIds: readonly string[], matches: readonly Match[]): Map<strin
 }
 
 /**
- * Таблиця завжди обчислюється з матчів. Регламент УПЛ при рівності очок:
- * очки → різниця → забиті в матчах між рівними командами,
- * далі загальна різниця → загальні забиті → назва.
+ * Таблиця завжди обчислюється з матчів. При рівності очок:
+ * 'h2h' (УПЛ) — очки → різниця → забиті в матчах між рівними, далі загальна різниця → забиті → назва;
+ * 'goals' (АПЛ) — загальна різниця → забиті, далі очні зустрічі → назва.
  */
 export function computeStandings(
   teamIds: readonly string[],
   matches: readonly Match[],
   nameOf: (id: string) => string = (id) => id,
+  tiebreak: Tiebreak = 'h2h',
 ): StandingRow[] {
   const rows = [...tally(teamIds, matches).values()];
 
@@ -79,6 +80,7 @@ export function computeStandings(
     const y = mini.get(b.teamId)!;
     return (
       b.points - a.points ||
+      (tiebreak === 'goals' ? b.goalDiff - a.goalDiff || b.goalsFor - a.goalsFor : 0) ||
       y.points - x.points ||
       y.goalDiff - x.goalDiff ||
       y.goalsFor - x.goalsFor ||

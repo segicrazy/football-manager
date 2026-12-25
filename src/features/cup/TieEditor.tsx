@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { getTeam } from '../../data';
-import { ROUND_NAMES, roundPool } from '../../domain/cup';
+import { roundPool } from '../../domain/cup';
 import type { Cup } from '../../domain/types';
 
 interface Props {
   cup: Cup;
   round: number;
   slot: number;
-  teamIds: string[];
   onSave: (homeId: string | null, awayId: string | null) => void;
   onClose: () => void;
 }
 
-export function TieEditor({ cup, round, slot, teamIds, onSave, onClose }: Props) {
+export function TieEditor({ cup, round, slot, onSave, onClose }: Props) {
   const tie = cup.rounds[round][slot];
   const [homeId, setHomeId] = useState(tie.homeId ?? '');
   const [awayId, setAwayId] = useState(tie.awayId ?? '');
-  const options = roundPool(cup, round, teamIds)
+  const options = roundPool(cup, round)
     .map(getTeam)
     .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
   const placed = new Map(
@@ -40,7 +39,7 @@ export function TieEditor({ cup, round, slot, teamIds, onSave, onClose }: Props)
   );
 
   return (
-    <Modal title={`${ROUND_NAMES[round]} · пара ${slot + 1}`} onClose={onClose}>
+    <Modal title={`${cup.names[round]} · пара ${slot + 1}`} onClose={onClose}>
       {options.length === 0 && <p className="text-amber-300">Спершу визначте переможців попереднього раунду.</p>}
       {select('Господарі', homeId, awayId, setHomeId)}
       <button

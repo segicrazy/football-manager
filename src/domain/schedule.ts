@@ -10,8 +10,11 @@ const match = (round: number, homeId: string, awayId: string): Match => ({
   awayGoals: null,
 });
 
-/** Двоколовий календар "кожен з кожним" (круговий метод). */
-export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.random): Match[] {
+/** Кількість турів: коло — це n−1 тур (для непарної кількості n). */
+export const roundCount = (teams: number, legs: 1 | 2) => legs * (teams % 2 ? teams : teams - 1);
+
+/** Календар "кожен з кожним" (круговий метод) в одне чи два кола. */
+export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.random, legs: 1 | 2 = 2): Match[] {
   const ids: (string | null)[] = shuffle(teamIds, rng);
   if (ids.length % 2) ids.push(null); // непарна кількість: хтось пропускає тур
   const n = ids.length;
@@ -30,7 +33,7 @@ export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.ran
   }
 
   const secondLeg = firstLeg.map((m) => match(m.round + n - 1, m.awayId, m.homeId));
-  return [...firstLeg, ...secondLeg];
+  return legs === 1 ? firstLeg : [...firstLeg, ...secondLeg];
 }
 
 /**
@@ -42,6 +45,7 @@ export function drawRound(
   matches: readonly Match[],
   round: number,
   rng: Rng = Math.random,
+  legs: 1 | 2 = 2,
 ): Match[] {
   const busy = new Set(matches.filter((m) => m.round === round).flatMap((m) => [m.homeId, m.awayId]));
   const free = shuffle(
@@ -57,7 +61,7 @@ export function drawRound(
     if (rest.length < 2) return [];
     if (++steps > 20000) return null;
     const [a, ...others] = rest;
-    const candidates = others.filter((b) => meetings(a, b) < 2).sort((x, y) => meetings(a, x) - meetings(a, y));
+    const candidates = others.filter((b) => meetings(a, b) < legs).sort((x, y) => meetings(a, x) - meetings(a, y));
     for (const b of candidates) {
       const tail = pair(others.filter((id) => id !== b));
       if (tail) return [[a, b], ...tail];

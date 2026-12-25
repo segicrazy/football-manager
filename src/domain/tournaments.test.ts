@@ -3,13 +3,12 @@ import { getLeague } from '../data';
 import { initialState, reducer, type Action } from '../state/reducer';
 import { deserialize, serialize } from '../state/save';
 import type { GameState, Match } from './types';
-import { canDraw, createCup, cupWinner, drawCupRound, isLocked, setPair, setScore, winnerOf } from './cup';
+import { canDraw, createCup, cupWinner, drawCupRound, isLocked, setPair, setScore, stageName, winnerOf } from './cup';
 import { seasonTable, superCupPair, superCupTie } from './season';
 import { generatePenalties } from './simulate';
 import { computeStandings, teamForm } from './standings';
 
 const league = getLeague('ukr-premier');
-const ids = league.teamIds;
 const season = (s: GameState) => s.seasons['ukr-premier'];
 const run = (state: GameState, ...actions: Action[]) => actions.reduce(reducer, state);
 const match = (id: string, round: number, homeId: string, awayId: string, h: number | null, a: number | null): Match => ({
@@ -21,9 +20,12 @@ const match = (id: string, round: number, homeId: string, awayId: string, h: num
   awayGoals: a,
 });
 
+const knockout = () =>
+  createCup([8, 4, 2, 1].map((size, i) => ({ name: stageName(size), size, entrants: i === 0 ? getLeague('ukr-premier').teamIds : [] })));
+
 /** Кубок, де в кожному раунді господарі перемагають 1:0. */
 function playedCup(rounds = 4) {
-  let cup = drawCupRound(createCup(), 0, ids, () => 0.5);
+  let cup = drawCupRound(knockout(), 0, () => 0.5);
   for (let r = 0; r < rounds; r++) {
     cup.rounds[r].forEach((_, slot) => {
       cup = setScore(cup, r, slot, { homeGoals: 1, awayGoals: 0 });
@@ -42,7 +44,7 @@ describe('cup bracket', () => {
   });
 
   it('decides a draw by penalties only', () => {
-    let cup = drawCupRound(createCup(), 0, ids, () => 0.3);
+    let cup = drawCupRound(knockout(), 0, () => 0.3);
     const { homeId, awayId } = cup.rounds[0][0];
     cup = setScore(cup, 0, 0, { homeGoals: 1, awayGoals: 1 });
     expect(cup.rounds[1][0].homeId).toBeNull();
@@ -61,7 +63,7 @@ describe('cup bracket', () => {
     expect(isLocked(cup, 0, 0)).toBe(true);
     expect(setScore(cup, 0, 0, { homeGoals: 0, awayGoals: 3 })).toBe(cup);
     expect(setPair(cup, 0, 0, cup.rounds[0][0].awayId, cup.rounds[0][0].homeId)).toBe(cup);
-    expect(canDraw(cup, 0, ids)).toBe(false);
+    expect(canDraw(cup, 0)).toBe(false);
   });
 
   it('keeps a manual re-pairing when a winner changes', () => {
@@ -128,8 +130,8 @@ describe('super cup and archive', () => {
   const played = () => {
     let state = run(initialState(), { type: 'generateSchedule' });
     state = run(state, { type: 'autoScore', ids: season(state).matches.map((m) => m.id) });
-    state = run(state, { type: 'cupDraw', round: 0 });
-    for (let round = 0; round < 4; round++) state = run(state, { type: 'cupAutoRound', round });
+    state = run(state, { type: 'cupDraw', cupId: 'ukr-cup', round: 0 });
+    for (let round = 0; round < 4; round++) state = run(state, { type: 'cupAutoRound', cupId: 'ukr-cup', round });
     return run(state, { type: 'superSetScore', field: 'homeGoals', value: 2 }, { type: 'superSetScore', field: 'awayGoals', value: 1 });
   };
 
@@ -152,7 +154,7 @@ describe('super cup and archive', () => {
       startYear: 2026,
       leagueComplete: true,
       championId: table[0].teamId,
-      cupWinnerId: cupWinner(before.cup),
+      cupWinnerId: cupWinner(before.cups['ukr-cup']),
       superCup: { winnerId: tie.homeId },
     });
     expect(season(state)).toMatchObject({ startYear: 2027, matches: [], superCup: null });
@@ -169,7 +171,13 @@ describe('super cup and archive', () => {
   it('upgrades a version 2 save, dropping the old tiebreak switch', () => {
     const current = JSON.parse(serialize(run(initialState(), { type: 'generateSchedule' })));
     delete current.state.strengths;
-    delete current.state.seasons['ukr-premier'].superPair;
+    const old = current.state.seasons['ukr-premier'];
+    old.cup = { rounds: old.cups['ukr-cup'].rounds };
+    delete old.cups;
+    delete old.superPair;
+    delete old.superAuto;
+    delete current.state.customs;
+    delete current.state.activeCustomId;
     current.state.rules = { tiebreak: 'goalDiff' };
     current.version = 2;
     const state = deserialize(JSON.stringify(current));
@@ -197,7 +205,7 @@ describe('super cup and archive', () => {
     };
     const state = deserialize(JSON.stringify(old));
     expect(season(state).matches).toHaveLength(1);
-    expect(season(state).cup.rounds.map((r) => r.length)).toEqual([8, 4, 2, 1]);
+    expect(season(state).cups['ukr-cup'].rounds.map((r) => r.length)).toEqual([8, 4, 2, 1]);
     expect(state.history).toEqual([]);
   });
 

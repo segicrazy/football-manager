@@ -1,6 +1,7 @@
 import { StandingsTable } from '../../components/StandingsTable';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getLeague, getTeam } from '../../data';
+import { countryOf } from '../../data/countries';
 import { seasonLabel } from '../../domain/season';
 import type { SeasonSummary } from '../../domain/types';
 
@@ -25,23 +26,30 @@ export function HistoryScreen({ history }: { history: SeasonSummary[] }) {
 
   return (
     <ul className="mx-auto max-w-2xl space-y-3">
-      {[...history].reverse().map((s, i) => (
-        <li key={`${s.leagueId}-${s.startYear}-${i}`} className="card space-y-3 p-3">
-          <h2 className="font-bold">
-            Сезон {seasonLabel(s.startYear)}
-            {!s.leagueComplete && <span className="ml-2 text-xs font-normal text-amber-300">УПЛ не догравалась</span>}
-          </h2>
-          <div className="grid grid-cols-3 gap-2">
-            <Winner title={s.leagueComplete ? 'Чемпіон УПЛ' : 'Лідер УПЛ'} teamId={s.championId} />
-            <Winner title="Кубок" teamId={s.cupWinnerId} />
-            <Winner title="Суперкубок" teamId={s.superCup?.winnerId ?? null} />
-          </div>
-          <details>
-            <summary className="min-h-11 cursor-pointer content-center text-sm text-emerald-400">Фінальна таблиця</summary>
-            <StandingsTable rows={s.table} zones={getLeague(s.leagueId).zones} />
-          </details>
-        </li>
-      ))}
+      {[...history].reverse().map((s, i) => {
+        const country = countryOf(s.leagueId);
+        const [main, ...others] = country.cups;
+        return (
+          <li key={`${s.leagueId}-${s.startYear}-${i}`} className="card space-y-3 p-3">
+            <h2 className="font-bold">
+              {country.name} · сезон {seasonLabel(s.startYear)}
+              {!s.leagueComplete && <span className="ml-2 text-xs font-normal text-amber-300">ліга не догравалась</span>}
+            </h2>
+            <div className={`grid gap-2 ${others.length ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+              <Winner title={s.leagueComplete ? 'Чемпіон' : 'Лідер'} teamId={s.championId} />
+              <Winner title={main.tab} teamId={s.cupWinnerId} />
+              {others.map((cup) => (
+                <Winner key={cup.id} title={cup.tab} teamId={s.otherCups?.[cup.id] ?? null} />
+              ))}
+              <Winner title="Суперкубок" teamId={s.superCup?.winnerId ?? null} />
+            </div>
+            <details>
+              <summary className="min-h-11 cursor-pointer content-center text-sm text-emerald-400">Фінальна таблиця</summary>
+              <StandingsTable rows={s.table} zones={getLeague(s.leagueId).zones} />
+            </details>
+          </li>
+        );
+      })}
     </ul>
   );
 }

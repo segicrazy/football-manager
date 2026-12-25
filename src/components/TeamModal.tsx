@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { getTeam } from '../data';
-import { ROUND_NAMES, winnerOf } from '../domain/cup';
+import { aggregate, winnerOf } from '../domain/cup';
 import { teamForm, type StandingRow } from '../domain/standings';
-import type { Season, Tie } from '../domain/types';
+import type { Cup, Match, Tie } from '../domain/types';
 import { FormDots } from './FormDots';
 import { Modal } from './Modal';
 import { TeamCrest } from './TeamCrest';
 
 interface Props {
   teamId: string;
-  season: Season;
+  matches: Match[];
+  cups: { name: string; cup: Cup }[];
   rows: StandingRow[];
   superCup: Tie | null;
   strength: number;
   onStrength: (value: number | null) => void;
-  onFullStats: () => void;
+  /** Немає для турнірів конструктора: вони не входять до статистики. */
+  onFullStats?: () => void;
   onClose: () => void;
 }
 
@@ -72,27 +74,36 @@ interface Game {
 }
 
 function tieScore(t: Tie): string {
-  if (t.homeGoals === null || t.awayGoals === null) return '– : –';
+  const total = aggregate(t);
+  if (!total) return '– : –';
   const pens = t.homePens !== null && t.awayPens !== null ? ` (пен. ${t.homePens}:${t.awayPens})` : '';
-  return `${t.homeGoals} : ${t.awayGoals}${pens}`;
+  return `${total[0]} : ${total[1]}${pens}`;
 }
 
-function teamGames(teamId: string, season: Season, superCup: Tie | null): Game[] {
+function teamGames(teamId: string, { matches, cups, superCup }: Pick<Props, 'matches' | 'cups' | 'superCup'>): Game[] {
   const involves = (x: { homeId: string | null; awayId: string | null }) => x.homeId === teamId || x.awayId === teamId;
-  const league: Game[] = season.matches
+  const league: Game[] = matches
     .filter(involves)
     .sort((a, b) => a.round - b.round)
     .map((m) => ({
       key: m.id,
-      stage: `УПЛ · тур ${m.round}`,
+      stage: `Ліга · тур ${m.round}`,
       homeId: m.homeId,
       awayId: m.awayId,
       score: m.homeGoals === null || m.awayGoals === null ? '– : –' : `${m.homeGoals} : ${m.awayGoals}`,
     }));
-  const cup: Game[] = season.cup.rounds.flatMap((ties, r) =>
-    ties
-      .filter((t) => involves(t) && t.homeId)
-      .map((t) => ({ key: `cup-${r}`, stage: `Кубок · ${ROUND_NAMES[r]}`, homeId: t.homeId!, awayId: t.awayId, score: tieScore(t) })),
+  const cup: Game[] = cups.flatMap(({ name, cup }) =>
+    cup.rounds.flatMap((ties, r) =>
+      ties
+        .filter((t) => involves(t) && t.homeId)
+        .map((t) => ({
+          key: `${name}-${r}`,
+          stage: `${name} · ${cup.names[r]}${t.legs === 2 ? ' · за сумою' : ''}`,
+          homeId: t.homeId!,
+          awayId: t.awayId,
+          score: tieScore(t),
+        })),
+    ),
   );
   const extra: Game[] =
     superCup && involves(superCup) && winnerOf(superCup)
@@ -101,12 +112,12 @@ function teamGames(teamId: string, season: Season, superCup: Tie | null): Game[]
   return [...league, ...cup, ...extra];
 }
 
-export function TeamModal({ teamId, season, rows, superCup, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ teamId, matches, cups, rows, superCup, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const team = getTeam(teamId);
   const position = rows.findIndex((r) => r.teamId === teamId) + 1;
   const row = rows[position - 1];
-  const games = teamGames(teamId, season, superCup);
+  const games = teamGames(teamId, { matches, cups, superCup });
   const stats: [string, string | number][] = row
     ? [
         ['Місце', position],
@@ -123,14 +134,16 @@ export function TeamModal({ teamId, season, rows, superCup, strength, onStrength
       <div className="flex items-center gap-4">
         <TeamCrest team={team} size={72} />
         <div className="min-w-0 flex-1">
-          <p className="text-slate-400">{team.city}</p>
+          {team.city && <p className="text-slate-400">{team.city}</p>}
           <StrengthEditor strength={strength} base={team.strength} onChange={onStrength} />
         </div>
       </div>
 
-      <button type="button" className="btn w-full" onClick={onFullStats}>
-        📈 Уся статистика та H2H
-      </button>
+      {onFullStats && (
+        <button type="button" className="btn w-full" onClick={onFullStats}>
+          📈 Уся статистика та H2H
+        </button>
+      )}
 
       <div className="segmented grid-cols-2">
         <button type="button" aria-pressed={view === 'stats'} onClick={() => setView('stats')}>
@@ -143,6 +156,7 @@ export function TeamModal({ teamId, season, rows, superCup, strength, onStrength
 
       {view === 'stats' ? (
         <div className="fade-in space-y-3">
+          {stats.length === 0 && <p className="text-center text-sm text-slate-400">У таблиці ліги цієї команди немає.</p>}
           <dl className="grid grid-cols-3 gap-2 text-center">
             {stats.map(([label, value]) => (
               <div key={label} className="rounded-xl bg-slate-800/70 p-2">
@@ -152,7 +166,7 @@ export function TeamModal({ teamId, season, rows, superCup, strength, onStrength
             ))}
           </dl>
           <p className="flex items-center gap-2 text-sm text-slate-400">
-            Форма в УПЛ: <FormDots form={teamForm(teamId, season.matches)} />
+            Форма в лізі: <FormDots form={teamForm(teamId, matches)} />
           </p>
         </div>
       ) : (

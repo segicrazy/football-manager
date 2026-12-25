@@ -1,12 +1,13 @@
 // Єдине місце, що знає формат сейву та де він лежить (зараз localStorage; IndexedDB — за потреби).
-import { leagues, teams } from '../data';
-import { createCup, ROUND_SIZES } from '../domain/cup';
-import type { GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
-import { initialState } from './reducer';
+import { leagues, registerCustomTeams, teams } from '../data';
+import { countryOf } from '../data/countries';
+import { MAX_TEAMS, MIN_TEAMS } from '../domain/custom';
+import type { CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
+import { customTeamsOf, initialState } from './reducer';
 
 const APP = 'football-manager';
-/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд, ручна пара Суперкубка. */
-const VERSION = 3;
+/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. */
+const VERSION = 4;
 const STORAGE_KEY = `${APP}:save`;
 
 export function serialize(state: GameState, indent = 2): string {
@@ -17,7 +18,9 @@ type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isGoals = (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 99);
 const isRound = (v: unknown) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 200;
-const isTeam = (v: unknown) => typeof v === 'string' && teams.has(v);
+/** Власні команди сейву, який зараз перевіряється. */
+let customIds = new Set<string>();
+const isTeam = (v: unknown) => typeof v === 'string' && (teams.has(v) || customIds.has(v));
 const isTeamOrNull = (v: unknown) => v === null || isTeam(v);
 const isPair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(isTeam) && v[0] !== v[1];
 
@@ -40,7 +43,8 @@ function isTie(v: unknown): v is Tie {
     isTeamOrNull(v.homeId) &&
     isTeamOrNull(v.awayId) &&
     (v.homeId === null || v.homeId !== v.awayId) &&
-    [v.homeGoals, v.awayGoals, v.homePens, v.awayPens].every(isGoals)
+    [v.homeGoals, v.awayGoals, v.homePens, v.awayPens].every(isGoals) &&
+    (v.legs === undefined || (v.legs === 2 && isGoals(v.homeGoals2) && isGoals(v.awayGoals2)))
   );
 }
 
@@ -59,8 +63,48 @@ const isGame = (v: unknown) =>
 const isCup = (v: unknown) =>
   isObject(v) &&
   Array.isArray(v.rounds) &&
-  v.rounds.length === ROUND_SIZES.length &&
-  v.rounds.every((ties, i) => Array.isArray(ties) && ties.length === ROUND_SIZES[i] && ties.every(isTie));
+  v.rounds.length > 0 &&
+  v.rounds.every((ties) => Array.isArray(ties) && ties.length > 0 && ties.every(isTie)) &&
+  Array.isArray(v.entrants) &&
+  v.entrants.length === v.rounds.length &&
+  v.entrants.every((list) => Array.isArray(list) && list.every(isTeam)) &&
+  Array.isArray(v.names) &&
+  v.names.length === v.rounds.length &&
+  v.names.every((n) => typeof n === 'string') &&
+  typeof v.redraw === 'boolean';
+
+const isTeamData = (v: unknown) =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  typeof v.name === 'string' &&
+  typeof v.code === 'string' &&
+  Number.isInteger(v.strength) &&
+  (v.strength as number) >= 1 &&
+  (v.strength as number) <= 100 &&
+  Array.isArray(v.colors) &&
+  v.colors.length === 2 &&
+  v.colors.every((c) => typeof c === 'string');
+
+function isCustom(v: unknown): v is CustomTournament {
+  return (
+    isObject(v) &&
+    typeof v.id === 'string' &&
+    typeof v.name === 'string' &&
+    (v.category === 'clubs' || v.category === 'national') &&
+    (v.format === 'league' || v.format === 'cup') &&
+    (v.legs === 1 || v.legs === 2) &&
+    Array.isArray(v.teamIds) &&
+    v.teamIds.length >= MIN_TEAMS &&
+    v.teamIds.length <= MAX_TEAMS &&
+    v.teamIds.every(isTeam) &&
+    Number.isInteger(v.zonesTop) &&
+    Number.isInteger(v.zonesBottom) &&
+    isRound(v.currentRound) &&
+    Array.isArray(v.matches) &&
+    v.matches.every(isMatch) &&
+    (v.format === 'cup' ? isCup(v.cup) : v.cup === null)
+  );
+}
 
 function isSeason(v: unknown, leagueId: string): v is Season {
   return (
@@ -71,9 +115,11 @@ function isSeason(v: unknown, leagueId: string): v is Season {
     isRound(v.currentRound) &&
     Array.isArray(v.matches) &&
     v.matches.every(isMatch) &&
-    isCup(v.cup) &&
+    isObject(v.cups) &&
+    countryOf(leagueId).cups.every((def) => isCup((v.cups as Obj)[def.id])) &&
     (v.superCup === null || isTie(v.superCup)) &&
-    (v.superPair === null || isPair(v.superPair))
+    (v.superPair === null || isPair(v.superPair)) &&
+    (v.superAuto === null || isPair(v.superAuto))
   );
 }
 
@@ -99,7 +145,7 @@ function isSummary(v: unknown): v is SeasonSummary {
 function migrateV1(state: unknown): unknown {
   if (!isObject(state) || !isObject(state.seasons)) return state;
   const seasons = Object.fromEntries(
-    Object.entries(state.seasons).map(([id, s]) => [id, isObject(s) ? { ...s, cup: createCup(), superCup: null } : s]),
+    Object.entries(state.seasons).map(([id, s]) => [id, isObject(s) ? { ...s, cup: { rounds: [] }, superCup: null } : s]),
   );
   return { ...state, seasons, history: [] };
 }
@@ -114,6 +160,23 @@ function migrateV2(state: unknown): unknown {
   return { ...rest, seasons, strengths: {} };
 }
 
+/** Версія 3 → 4: кубок стає одним із кубків країни, з'являється конструктор. */
+function migrateV3(state: unknown): unknown {
+  if (!isObject(state) || !isObject(state.seasons)) return state;
+  const seasons = Object.fromEntries(
+    Object.entries(state.seasons).map(([id, s]) => {
+      if (!isObject(s) || !leagues.has(id)) return [id, s];
+      const { cup, ...rest } = s;
+      const [def] = countryOf(id).cups;
+      const fresh = def.create();
+      // Порожній rounds лишає версія 1: там кубка ще не було.
+      const rounds = isObject(cup) && Array.isArray(cup.rounds) && cup.rounds.length ? cup.rounds : fresh.rounds;
+      return [id, { ...rest, cups: { [def.id]: { ...fresh, rounds } }, superAuto: null }];
+    }),
+  );
+  return { ...state, seasons, activeCustomId: null, customs: [] };
+}
+
 /** Розбирає сейв; кидає Error із зрозумілим текстом, якщо файл не підходить. */
 export function deserialize(text: string): GameState {
   let data: unknown;
@@ -123,21 +186,31 @@ export function deserialize(text: string): GameState {
     throw new Error('Файл не є коректним JSON.');
   }
   if (!isObject(data) || data.app !== APP) throw new Error('Це не сейв футбольного менеджера.');
-  if (![1, 2, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  if (![1, 2, 3, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  const version = data.version as number;
   let state = data.state;
-  if (data.version === 1) state = migrateV1(state);
-  if (data.version !== VERSION) state = migrateV2(state);
+  if (version === 1) state = migrateV1(state);
+  if (version <= 2) state = migrateV2(state);
+  if (version <= 3) state = migrateV3(state);
+
+  const customs = isObject(state) && Array.isArray(state.customs) ? state.customs : [];
+  const own = customs.flatMap((c) => (isObject(c) && Array.isArray(c.teams) ? c.teams : []));
+  if (!own.every(isTeamData)) throw new Error('Сейв пошкоджений: некоректні власні команди.');
+  customIds = new Set(own.map((t) => (t as { id: string }).id));
   if (
     !isObject(state) ||
     typeof state.activeLeagueId !== 'string' ||
     !isObject(state.seasons) ||
     !Object.hasOwn(state.seasons, state.activeLeagueId) ||
     !Object.entries(state.seasons).every(([id, s]) => isSeason(s, id)) ||
+    !Array.isArray(state.customs) ||
+    !state.customs.every(isCustom) ||
+    !(state.activeCustomId === null || state.customs.some((c) => c.id === state.activeCustomId)) ||
     !Array.isArray(state.history) ||
     !state.history.every(isSummary) ||
     !isObject(state.strengths) ||
     !Object.entries(state.strengths).every(
-      ([id, v]) => teams.has(id) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100,
+      ([id, v]) => isTeam(id) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100,
     )
   ) {
     throw new Error('Сейв пошкоджений або містить невідомі команди.');
@@ -160,6 +233,7 @@ export function loadState(): GameState {
     text = localStorage.getItem(STORAGE_KEY);
     if (text) {
       const state = deserialize(text);
+      registerCustomTeams(customTeamsOf(state));
       const { version } = JSON.parse(text);
       if (version !== VERSION) backup(`v${version}-backup`, text);
       return state;

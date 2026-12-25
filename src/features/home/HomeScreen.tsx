@@ -1,46 +1,150 @@
-/** Хаб турнірів. Нова країна, єврокубки чи товариські матчі — ще один елемент groups. */
-export interface TournamentGroup {
-  title: string;
-  /** Смужки прапорця зверху вниз. */
-  flag?: string[];
-  tournaments: { icon: string; name: string; hint?: string; onOpen: () => void }[];
+import { useState } from 'react';
+import { COUNTRIES, NATIONAL_TOURNAMENTS } from '../../data/countries';
+import { getLeague } from '../../data';
+import { firstUnfinishedRound, seasonLabel } from '../../domain/season';
+import type { Category, CustomTournament, GameState } from '../../domain/types';
+import { totalRounds } from '../../state/reducer';
+
+export type HomeMode = 'real' | 'custom';
+export interface HomeSelection {
+  mode: HomeMode;
+  category: Category;
 }
 
-export function HomeScreen({ season, groups }: { season: string; groups: TournamentGroup[] }) {
-  return (
-    <div className="mx-auto max-w-md space-y-3 pt-2">
-      <h2 className="text-center text-2xl font-extrabold">Сезон {season}</h2>
+interface Props {
+  state: GameState;
+  selection: HomeSelection;
+  onSelect: (selection: HomeSelection) => void;
+  onLeague: (leagueId: string) => void;
+  onCup: (leagueId: string, view: string) => void;
+  onCustom: (tournament: CustomTournament) => void;
+  onDelete: (tournament: CustomTournament) => void;
+  onCreate: () => void;
+}
 
-      {groups.map((group) => (
-        <section key={group.title} className="card p-2" aria-label={group.title}>
-          <h3 className="flex items-center gap-2 px-1 pb-2 text-sm font-bold text-slate-300">
-            {group.flag && (
-              <span aria-hidden="true" className="flex h-3.5 w-5 flex-col overflow-hidden rounded-sm">
-                {group.flag.map((color) => (
-                  <span key={color} className="flex-1" style={{ background: color }} />
-                ))}
-              </span>
-            )}
-            {group.title}
-          </h3>
+function Flag({ colors }: { colors: string[] }) {
+  return (
+    <span aria-hidden="true" className="flex h-4 w-6 shrink-0 flex-col overflow-hidden rounded-sm">
+      {colors.map((color, i) => (
+        <span key={i} className="flex-1" style={{ background: color }} />
+      ))}
+    </span>
+  );
+}
+
+function Entry({ icon, name, hint, onClick }: { icon: string; name: string; hint?: string; onClick?: () => void }) {
+  return (
+    <button type="button" className="btn min-h-14 w-full !justify-start text-left" onClick={onClick} disabled={!onClick}>
+      <span className="w-8 text-center text-2xl">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block break-words">{name}</span>
+        {hint && <span className="block text-xs font-normal text-slate-400">{hint}</span>}
+      </span>
+      <span aria-hidden="true" className="text-slate-500">
+        ›
+      </span>
+    </button>
+  );
+}
+
+export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCustom, onDelete, onCreate }: Props) {
+  const [open, setOpen] = useState<string>(state.activeLeagueId);
+  const { mode, category } = selection;
+  const customs = state.customs.filter((c) => c.category === category);
+
+  return (
+    <div className="mx-auto max-w-md space-y-3 pt-1">
+      <div className="segmented grid-cols-2" aria-label="Режим гри">
+        <button type="button" aria-pressed={mode === 'real'} onClick={() => onSelect({ ...selection, mode: 'real' })}>
+          Реальні
+        </button>
+        <button type="button" aria-pressed={mode === 'custom'} onClick={() => onSelect({ ...selection, mode: 'custom' })}>
+          Конструктор
+        </button>
+      </div>
+      <div className="segmented grid-cols-2" aria-label="Тип команд">
+        <button type="button" aria-pressed={category === 'clubs'} onClick={() => onSelect({ ...selection, category: 'clubs' })}>
+          Клуби
+        </button>
+        <button type="button" aria-pressed={category === 'national'} onClick={() => onSelect({ ...selection, category: 'national' })}>
+          Збірні
+        </button>
+      </div>
+
+      {mode === 'real' && category === 'clubs' &&
+        COUNTRIES.map((country) => {
+          const league = getLeague(country.leagueId);
+          const season = state.seasons[country.leagueId];
+          const startYear = season?.startYear ?? league.startYear;
+          const round = season ? firstUnfinishedRound(league.teamIds.length, season.matches, totalRounds(season)) : 1;
+          const expanded = open === country.leagueId;
+          return (
+            <section key={country.id} className="card p-2" aria-label={country.name}>
+              <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : country.leagueId)} className="flex min-h-12 w-full items-center gap-3 px-1 text-left">
+                <Flag colors={country.flag} />
+                <span className="flex-1">
+                  <span className="block font-bold">{country.name}</span>
+                  <span className="block text-xs text-slate-400">Сезон {seasonLabel(startYear)}</span>
+                </span>
+                <span aria-hidden="true" className="text-slate-400">
+                  {expanded ? '▴' : '▾'}
+                </span>
+              </button>
+              {expanded && (
+                <ul className="fade-in mt-1 space-y-1.5">
+                  <li>
+                    <Entry icon="⚽" name={league.name} hint={`Тур ${round}`} onClick={() => onLeague(league.id)} />
+                  </li>
+                  {country.cups.map((cup) => (
+                    <li key={cup.id}>
+                      <Entry icon="🏆" name={cup.name} onClick={() => onCup(league.id, cup.id)} />
+                    </li>
+                  ))}
+                  <li>
+                    <Entry icon="🥇" name={country.superCup.name} onClick={() => onCup(league.id, 'super')} />
+                  </li>
+                </ul>
+              )}
+            </section>
+          );
+        })}
+
+      {mode === 'real' && category === 'national' && (
+        <section className="card space-y-1.5 p-2" aria-label="Турніри збірних">
+          {NATIONAL_TOURNAMENTS.map((t) => (
+            <Entry key={t.id} icon={t.icon} name={t.name} hint="Незабаром" />
+          ))}
+          <p className="px-1 pt-1 text-xs text-slate-400">Поки що турнір збірних можна створити в «Конструкторі».</p>
+        </section>
+      )}
+
+      {mode === 'custom' && (
+        <>
+          <button type="button" className="btn btn-primary min-h-14 w-full text-base" onClick={onCreate}>
+            ＋ Створити турнір
+          </button>
+          {customs.length === 0 && (
+            <p className="card p-6 text-center text-slate-400">Тут з'являться ваші турніри. Створіть перший.</p>
+          )}
           <ul className="space-y-1.5">
-            {group.tournaments.map((t) => (
-              <li key={t.name}>
-                <button type="button" className="btn min-h-14 w-full !justify-start text-left" onClick={t.onOpen}>
-                  <span className="w-8 text-center text-2xl">{t.icon}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block">{t.name}</span>
-                    {t.hint && <span className="block text-xs font-normal text-slate-400">{t.hint}</span>}
-                  </span>
-                  <span aria-hidden="true" className="text-slate-500">
-                    ›
-                  </span>
+            {customs.map((t) => (
+              <li key={t.id} className="flex gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <Entry
+                    icon={t.format === 'league' ? '⚽' : '🏆'}
+                    name={t.name}
+                    hint={`${t.format === 'league' ? `Ліга · кіл: ${t.legs}` : `Плей-оф · матчів у парі: ${t.legs}`} · команд: ${t.teamIds.length}`}
+                    onClick={() => onCustom(t)}
+                  />
+                </div>
+                <button type="button" className="btn w-12 !p-0 !text-rose-300" aria-label={`Видалити турнір ${t.name}`} onClick={() => onDelete(t)}>
+                  🗑
                 </button>
               </li>
             ))}
           </ul>
-        </section>
-      ))}
+        </>
+      )}
     </div>
   );
 }

@@ -6,7 +6,9 @@ export type CrestPattern = 'halves' | 'stripes' | 'hoops' | 'sash' | 'chief';
 export interface Team {
   id: string;
   name: string;
-  city: string;
+  /** Коротка назва для таблиць. */
+  short?: string;
+  city?: string;
   code: string;
   /** Сила команди 1..100. */
   strength: number;
@@ -14,6 +16,8 @@ export interface Team {
   crest?: { shape: CrestShape; pattern: CrestPattern };
   /** Шлях у public/, напр. "logos/shakhtar.png". */
   logo?: string;
+  country?: string;
+  division?: string;
 }
 
 export type ZoneId = 'champions' | 'europe' | 'playoff' | 'relegation';
@@ -25,6 +29,9 @@ export interface Zone {
   label: string;
 }
 
+/** 'h2h' — спершу очні зустрічі (УПЛ); 'goals' — спершу різниця та забиті (АПЛ). */
+export type Tiebreak = 'h2h' | 'goals';
+
 export interface League {
   id: string;
   name: string;
@@ -32,6 +39,7 @@ export interface League {
   startYear: number;
   teamIds: string[];
   zones: Zone[];
+  tiebreak?: Tiebreak;
 }
 
 export interface Match {
@@ -51,11 +59,21 @@ export interface Tie {
   awayGoals: number | null;
   homePens: number | null;
   awayPens: number | null;
+  /** 2 — двоматчеве протистояння; homeId приймає перший матч. */
+  legs?: 2;
+  /** Голи команди homeId та awayId у матчі-відповіді. */
+  homeGoals2?: number | null;
+  awayGoals2?: number | null;
 }
 
-/** rounds[0] — 1/8 (8 пар), [1] — 1/4, [2] — 1/2, [3] — фінал. */
+/** Сітка на виліт: від першого раунду до фіналу. */
 export interface Cup {
   rounds: Tie[][];
+  /** Команди, що вступають у турнір саме в цьому раунді. */
+  entrants: string[][];
+  names: string[];
+  /** true — кожен раунд жеребкується заново; false — переможці йдуть по сітці. */
+  redraw: boolean;
 }
 
 export interface Season {
@@ -63,17 +81,41 @@ export interface Season {
   startYear: number;
   currentRound: number;
   matches: Match[];
-  cup: Cup;
+  /** Кубки країни за id. */
+  cups: Record<string, Cup>;
   /** Учасники зберігаються разом із рахунком: якщо вони змінились, рахунок не застосовується. */
   superCup: Tie | null;
   /** Пара Суперкубка, обрана вручну [господарі, гості]; null — визначається автоматично. */
   superPair: [string, string] | null;
+  /** Пара за підсумками минулого сезону (Суперкубок перед стартом); null — за поточним. */
+  superAuto: [string, string] | null;
+}
+
+export type Category = 'clubs' | 'national';
+
+/** Турнір, створений у конструкторі. */
+export interface CustomTournament {
+  id: string;
+  name: string;
+  category: Category;
+  format: 'league' | 'cup';
+  /** Ліга: кількість кіл. Кубок: матчів у протистоянні. */
+  legs: 1 | 2;
+  teamIds: string[];
+  /** Власні команди цього турніру. */
+  teams: Team[];
+  /** Скільки верхніх і нижніх місць підсвічувати в таблиці. */
+  zonesTop: number;
+  zonesBottom: number;
+  currentRound: number;
+  matches: Match[];
+  cup: Cup | null;
 }
 
 /** friendly — задел: товариські матчі ще не створюються. */
 export type Competition = 'league' | 'cup' | 'supercup' | 'friendly';
 
-/** Зіграний матч будь-якого турніру. round: тур УПЛ або індекс раунду Кубка. */
+/** Зіграний матч будь-якого турніру. round: тур ліги або індекс раунду кубка. */
 export interface GameRecord {
   competition: Competition;
   round: number;
@@ -83,6 +125,8 @@ export interface GameRecord {
   awayGoals: number;
   homePens: number | null;
   awayPens: number | null;
+  /** Назва кубка й раунду (немає у старих архівах). */
+  stage?: string;
 }
 
 export interface SeasonSummary {
@@ -91,7 +135,10 @@ export interface SeasonSummary {
   /** Чи дограно всі матчі чемпіонату; якщо ні, championId — лідер на момент завершення. */
   leagueComplete: boolean;
   championId: string | null;
+  /** Володар головного кубка країни. */
   cupWinnerId: string | null;
+  /** Володарі інших кубків за id. */
+  otherCups?: Record<string, string | null>;
   superCup: (Tie & { winnerId: string }) | null;
   table: StandingRow[];
   /** Немає в архівах, створених до версії 3: лишилась тільки таблиця. */
@@ -100,7 +147,10 @@ export interface SeasonSummary {
 
 export interface GameState {
   activeLeagueId: string;
+  /** Відкритий турнір конструктора; null — реальна країна activeLeagueId. */
+  activeCustomId: string | null;
   seasons: Record<string, Season>;
+  customs: CustomTournament[];
   history: SeasonSummary[];
   /** Змінена вручну сила команд; решта — з бази. */
   strengths: Record<string, number>;

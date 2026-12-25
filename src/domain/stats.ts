@@ -1,4 +1,4 @@
-// Статистика за всі сезони: поточні сезони всіх ліг плюс архів.
+// Статистика за всі сезони: поточні сезони всіх країн плюс архів. Турніри конструктора сюди не входять.
 import { getLeague } from '../data';
 import { seasonGames } from './season';
 import type { Competition, GameRecord, GameState, SeasonSummary } from './types';
@@ -26,7 +26,7 @@ export interface TeamStats {
 
 const emptyStats = (): TeamStats => ({ played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, goalDiff: 0 });
 
-export function allGames(state: GameState, nameOf?: (id: string) => string): GameEntry[] {
+export function allGames(state: GameState): GameEntry[] {
   const stamp = (games: GameRecord[], leagueId: string, startYear: number) =>
     games.map((g) => ({ ...g, leagueId, startYear }));
   // В архіві без списку матчів окремо збережений лише Суперкубок.
@@ -48,7 +48,7 @@ export function allGames(state: GameState, nameOf?: (id: string) => string): Gam
   return [
     ...state.history.flatMap((s) => stamp(s.games ?? superCupOnly(s), s.leagueId, s.startYear)),
     ...Object.values(state.seasons).flatMap((s) =>
-      stamp(seasonGames(getLeague(s.leagueId), s, nameOf), s.leagueId, s.startYear),
+      stamp(seasonGames(getLeague(s.leagueId), s), s.leagueId, s.startYear),
     ),
   ];
 }
@@ -77,7 +77,6 @@ export function computeTeamStats(
   state: GameState,
   teamIds: readonly string[],
   filter: StatsFilter,
-  nameOf?: (id: string) => string,
 ): Map<string, TeamStats> {
   const year = filter.season === 'current' ? state.seasons[state.activeLeagueId].startYear : filter.season;
   const inSeason = (startYear: number) => year === 'all' || startYear === year;
@@ -91,7 +90,7 @@ export function computeTeamStats(
     if (away) addResult(away, awayGoals, homeGoals);
   };
 
-  for (const g of allGames(state, nameOf)) {
+  for (const g of allGames(state)) {
     if (inSeason(g.startYear) && inCompetition(g.competition)) addGame(g.homeId, g.awayId, g.homeGoals, g.awayGoals);
   }
 
@@ -116,8 +115,8 @@ export interface HeadToHead {
   biggestWinB: GameEntry | null;
 }
 
-export function headToHead(state: GameState, a: string, b: string, nameOf?: (id: string) => string): HeadToHead {
-  const games = allGames(state, nameOf)
+export function headToHead(state: GameState, a: string, b: string): HeadToHead {
+  const games = allGames(state)
     .filter((g) => (g.homeId === a && g.awayId === b) || (g.homeId === b && g.awayId === a))
     // Стабільне сортування: спершу за сезоном, усередині — у порядку проведення, новіші вгорі.
     .sort((x, y) => x.startYear - y.startYear)

@@ -1,6 +1,7 @@
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
-import { ROUND_NAMES } from '../../domain/cup';
+import { COUNTRIES } from '../../data/countries';
+import { stageName } from '../../domain/cup';
 import { seasonLabel } from '../../domain/season';
 import { headToHead, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
@@ -8,9 +9,10 @@ import type { GameState } from '../../domain/types';
 function stage(g: GameEntry): string {
   switch (g.competition) {
     case 'league':
-      return `УПЛ · тур ${g.round}`;
+      return `Ліга · тур ${g.round}`;
     case 'cup':
-      return `Кубок · ${ROUND_NAMES[g.round] ?? ''}`;
+      // У старих архівах назви немає: там був лише Кубок України на 16 команд.
+      return g.stage ?? `Кубок · ${stageName(8 >> g.round)}`;
     case 'supercup':
       return 'Суперкубок';
     case 'friendly':
@@ -40,16 +42,22 @@ export function H2HView({ state, a, b, onChange }: Props) {
       {value ? <TeamCrest team={getTeam(value)} size={56} /> : <span className="size-14 rounded-full border border-dashed border-slate-600" />}
       <select className="field w-full min-w-0 !px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
         <option value="">— оберіть —</option>
-        {options.map((t) => (
-          <option key={t.id} value={t.id} disabled={t.id === other}>
-            {t.name}
-          </option>
+        {COUNTRIES.map((c) => (
+          <optgroup key={c.id} label={c.name}>
+            {options
+              .filter((t) => t.country === c.id)
+              .map((t) => (
+                <option key={t.id} value={t.id} disabled={t.id === other}>
+                  {t.name}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </select>
     </label>
   );
 
-  const result = a && b && a !== b ? headToHead(state, a, b, (id) => getTeam(id).name) : null;
+  const result = a && b && a !== b ? headToHead(state, a, b) : null;
 
   return (
     <div className="fade-in space-y-3">
@@ -62,7 +70,7 @@ export function H2HView({ state, a, b, onChange }: Props) {
 
       {summaryOnlySeasons(state).length > 0 && result && (
         <p className="rounded-xl bg-amber-950/60 p-3 text-sm text-amber-200">
-          Для сезонів, заархівованих раніше, матчі УПЛ і Кубка не збереглися — тут є лише Суперкубок.
+          Для сезонів, заархівованих раніше, матчі ліги та кубків не збереглися — тут є лише Суперкубок.
         </p>
       )}
 

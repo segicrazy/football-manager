@@ -2,23 +2,23 @@ import { useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { MatchCard } from '../../components/MatchCard';
 import { PairEditor } from '../../components/PairEditor';
-import { getLeague, getTeam } from '../../data';
-import type { Match, Season } from '../../domain/types';
-import { totalRounds, type Action } from '../../state/reducer';
+import { getTeam } from '../../data';
+import type { Match } from '../../domain/types';
+import type { Action } from '../../state/reducer';
 
 interface Props {
-  season: Season;
+  teamIds: string[];
+  matches: Match[];
+  currentRound: number;
+  rounds: number;
   dispatch: Dispatch<Action>;
   ask: Ask;
 }
 
-export function RoundPanel({ season, dispatch, ask }: Props) {
+export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, rounds, dispatch, ask }: Props) {
   /** undefined — редактор закрито, null — новий матч. */
   const [editing, setEditing] = useState<Match | null | undefined>(undefined);
-  const { teamIds } = getLeague(season.leagueId);
-  const round = season.currentRound;
-  const rounds = totalRounds(season);
-  const matches = season.matches.filter((m) => m.round === round);
+  const matches = allMatches.filter((m) => m.round === round);
   const busy = new Set(matches.flatMap((m) => [m.homeId, m.awayId]));
   const free = teamIds.filter((id) => !busy.has(id));
   // Наполовину введений рахунок — теж ручна робота, його не перезаписуємо.
@@ -28,8 +28,8 @@ export function RoundPanel({ season, dispatch, ask }: Props) {
 
   const generate = () => {
     const run = () => dispatch({ type: 'generateSchedule' });
-    if (season.matches.length === 0) run();
-    else ask('Новий календар замінить усі пари та рахунки цього сезону. Продовжити?', run);
+    if (allMatches.length === 0) run();
+    else ask('Новий календар замінить усі пари та рахунки цього турніру. Продовжити?', run);
   };
 
   const clear = () =>
@@ -111,7 +111,8 @@ export function RoundPanel({ season, dispatch, ask }: Props) {
 
       {editing !== undefined && (
         <PairEditor
-          season={season}
+          matches={allMatches}
+          currentRound={round}
           teamIds={teamIds}
           match={editing}
           onClose={() => setEditing(undefined)}

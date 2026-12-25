@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { getTeam } from '../data';
-import type { Match, Season } from '../domain/types';
+import type { Match } from '../domain/types';
 import { canPair } from '../state/reducer';
 import { Modal } from './Modal';
 
 interface Props {
-  season: Season;
+  matches: Match[];
+  currentRound: number;
   teamIds: string[];
   /** null — створюємо новий матч. */
   match: Match | null;
@@ -14,17 +15,17 @@ interface Props {
   onClose: () => void;
 }
 
-export function PairEditor({ season, teamIds, match, onSave, onDelete, onClose }: Props) {
+export function PairEditor({ matches, currentRound, teamIds, match, onSave, onDelete, onClose }: Props) {
   const [homeId, setHomeId] = useState(match?.homeId ?? '');
   const [awayId, setAwayId] = useState(match?.awayId ?? '');
-  const round = match?.round ?? season.currentRound;
+  const round = match?.round ?? currentRound;
 
   const busy = new Set(
-    season.matches.filter((m) => m.round === round && m.id !== match?.id).flatMap((m) => [m.homeId, m.awayId]),
+    matches.filter((m) => m.round === round && m.id !== match?.id).flatMap((m) => [m.homeId, m.awayId]),
   );
   const options = [...teamIds].map(getTeam).sort((a, b) => a.name.localeCompare(b.name, 'uk'));
-  const valid = homeId !== '' && awayId !== '' && canPair(season, round, homeId, awayId, match?.id);
-  const repeat = season.matches.find((m) => m.id !== match?.id && m.homeId === homeId && m.awayId === awayId);
+  const valid = homeId !== '' && awayId !== '' && canPair(matches, round, homeId, awayId, match?.id);
+  const repeat = matches.find((m) => m.id !== match?.id && m.homeId === homeId && m.awayId === awayId);
   const losesScore =
     match !== null &&
     (match.homeGoals !== null || match.awayGoals !== null) &&

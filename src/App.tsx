@@ -3,16 +3,20 @@ import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
 import { StandingsTable } from './components/StandingsTable';
 import { TeamModal } from './components/TeamModal';
-import { getLeague, getTeam } from './data';
-import { firstUnfinishedRound, seasonLabel, seasonTable, superCupTie } from './domain/season';
-import { teamForm } from './domain/standings';
-import { CupScreen, type CupView } from './features/cup/CupScreen';
+import { getLeague, nameOf } from './data';
+import { countryOf } from './data/countries';
+import { customZones } from './domain/custom';
+import { seasonLabel, seasonTable, superCupTie } from './domain/season';
+import { computeStandings, teamForm } from './domain/standings';
+import type { CustomTournament } from './domain/types';
+import { CreateTournament } from './features/constructor/CreateTournament';
+import { Bracket, CupScreen, type CupView } from './features/cup/CupScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
-import { HomeScreen } from './features/home/HomeScreen';
+import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
 import { Settings } from './features/settings/Settings';
 import { StatsScreen, type StatsSelection } from './features/stats/StatsScreen';
-import { strengthOf, totalRounds } from './state/reducer';
+import { activeCustom, customRounds, strengthOf, totalRounds } from './state/reducer';
 import { useGame } from './state/useGame';
 
 type Tab = 'home' | 'matches' | 'table' | 'cup' | 'stats' | 'history';
@@ -29,7 +33,9 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
 export default function App() {
   const { state, season, dispatch, saveFailed } = useGame();
   const [tab, setTab] = useState<Tab>('home');
-  const [cupView, setCupView] = useState<CupView>('cup');
+  const [cupView, setCupView] = useState<CupView>('');
+  const [home, setHome] = useState<HomeSelection>({ mode: 'real', category: 'clubs' });
+  const [creating, setCreating] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [stats, setStats] = useState<StatsSelection>({ view: 'teams', a: '', b: '' });
@@ -37,21 +43,82 @@ export default function App() {
   const ask: Ask = (message, action) =>
     setQuestion({ message, choices: typeof action === 'function' ? [{ label: 'Так', run: action }] : action });
 
+  // Матчі, Таблиця та Кубок показують відкритий турнір: країну або турнір конструктора.
+  const custom = activeCustom(state);
   const league = getLeague(season.leagueId);
-  const rows = seasonTable(league, season, (id) => getTeam(id).name);
-  const leagueView = tab === 'matches' || tab === 'table';
+  const country = countryOf(league.id);
+  const matches = custom ? custom.matches : season.matches;
+  const rows = custom ? computeStandings(custom.teamIds, custom.matches, nameOf, 'goals') : seasonTable(league, season);
+  const isCustomCup = custom?.format === 'cup';
+
+  const matchTab = tab === 'matches' || tab === 'table';
+  const leagueView = matchTab && !isCustomCup;
+  const tournamentName = custom ? custom.name : league.name;
   const title =
-    tab === 'home' ? 'Футбольний менеджер' : tab === 'cup' ? 'Кубки України' : tab === 'stats' ? 'Команди' : league.name;
-  const nextRound = firstUnfinishedRound(league, season, totalRounds(season));
+    tab === 'home'
+      ? 'Футбольний менеджер'
+      : tab === 'stats'
+        ? 'Команди'
+        : tab === 'history'
+          ? 'Історія'
+          : tab === 'cup' && !custom
+            ? `Кубки · ${country.name}`
+            : tournamentName;
+  const subtitle =
+    tab === 'home' || tab === 'history' ? null : custom && tab !== 'stats' ? 'Конструктор' : `Сезон ${seasonLabel(season.startYear)}`;
 
   const go = (next: Tab) => {
     setTab(next);
     window.scrollTo({ top: 0 });
   };
 
-  const openCup = (view: CupView) => {
-    setCupView(view);
-    go('cup');
+  const openCustom = (t: CustomTournament) => {
+    dispatch({ type: 'openCustom', id: t.id });
+    go(t.format === 'cup' ? 'cup' : 'matches');
+  };
+
+  const removeCustom = (t: CustomTournament) =>
+    ask(`Видалити турнір «${t.name}» разом з усіма результатами? Це не можна скасувати.`, () =>
+      dispatch({ type: 'deleteCustom', id: t.id }),
+    );
+
+  const wrongFormat = (text: string, label: string, target: Tab) => (
+    <div className="card mx-auto max-w-md space-y-3 p-6 text-center text-slate-400">
+      <p>{text}</p>
+      <button type="button" className="btn btn-primary w-full" onClick={() => go(target)}>
+        {label}
+      </button>
+    </div>
+  );
+
+  const teamModal = () => {
+    if (!teamId) return null;
+    // Зі статистики відкривається команда реальної ліги — тоді показуємо країну, а не конструктор.
+    const own = custom && tab !== 'stats' && custom.teamIds.includes(teamId) ? custom : null;
+    const realRows = own || custom ? seasonTable(league, season) : rows;
+    const ownCups = own?.cup ? [{ name: own.name, cup: own.cup }] : [];
+    return (
+      <TeamModal
+        key={teamId}
+        teamId={teamId}
+        matches={own ? own.matches : season.matches}
+        cups={own ? ownCups : country.cups.map((def) => ({ name: def.tab, cup: season.cups[def.id] }))}
+        rows={own ? (own.format === 'cup' ? [] : rows) : realRows}
+        superCup={own ? null : superCupTie(season, realRows)}
+        strength={strengthOf(state, teamId)}
+        onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
+        onFullStats={
+          own
+            ? undefined
+            : () => {
+                setStats({ view: 'h2h', a: teamId, b: stats.b === teamId ? '' : stats.b });
+                setTeamId(null);
+                go('stats');
+              }
+        }
+        onClose={() => setTeamId(null)}
+      />
+    );
   };
 
   return (
@@ -59,14 +126,14 @@ export default function App() {
       <header className="sticky top-0 z-10 -mx-3 flex items-center justify-between gap-3 border-b border-slate-800/60 bg-slate-950/85 px-3 pt-[calc(0.375rem+env(safe-area-inset-top))] pb-1.5 backdrop-blur-md">
         <div className="min-w-0">
           <h1 className="truncate text-base leading-tight font-extrabold">{title}</h1>
-          {tab !== 'home' && <p className="text-xs text-slate-400">Сезон {seasonLabel(season.startYear)}</p>}
+          {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
         </div>
 
         {/* Широкий екран: навігація вгорі; матчі й таблиця — на одній сторінці. */}
         <nav className="hidden gap-1 lg:flex">
           {[
             { id: 'home' as const, label: 'Головна', active: tab === 'home' },
-            { id: 'matches' as const, label: 'УПЛ', active: leagueView },
+            { id: 'matches' as const, label: 'Матчі', active: matchTab },
             { id: 'cup' as const, label: 'Кубок', active: tab === 'cup' },
             { id: 'stats' as const, label: 'Статистика', active: tab === 'stats' },
             { id: 'history' as const, label: 'Історія', active: tab === 'history' },
@@ -88,44 +155,69 @@ export default function App() {
         </p>
       )}
 
-      <main key={leagueView ? 'league' : tab} className="fade-in pt-2">
+      {/* key за турніром: внутрішній стан екранів не переноситься між турнірами. */}
+      <main key={`${state.activeCustomId ?? season.leagueId}:${leagueView ? 'league' : tab}`} className="fade-in pt-2">
         {tab === 'home' && (
           <HomeScreen
-            season={seasonLabel(season.startYear)}
-            groups={[
-              {
-                title: league.country,
-                flag: ['#0057b7', '#ffd700'],
-                tournaments: [
-                  {
-                    icon: '⚽',
-                    name: league.name,
-                    hint: `Тур ${nextRound}`,
-                    onOpen: () => {
-                      dispatch({ type: 'setRound', round: nextRound });
-                      go('matches');
-                    },
-                  },
-                  { icon: '🏆', name: 'Кубок України', onOpen: () => openCup('cup') },
-                  { icon: '🥇', name: 'Суперкубок України', onOpen: () => openCup('super') },
-                ],
-              },
-            ]}
+            state={state}
+            selection={home}
+            onSelect={setHome}
+            onLeague={(leagueId) => {
+              dispatch({ type: 'openCountry', leagueId });
+              go('matches');
+            }}
+            onCup={(leagueId, view) => {
+              dispatch({ type: 'openCountry', leagueId });
+              setCupView(view);
+              go('cup');
+            }}
+            onCustom={openCustom}
+            onDelete={removeCustom}
+            onCreate={() => setCreating(true)}
           />
         )}
+        {matchTab && isCustomCup && wrongFormat('Це турнір на виліт: тут немає турів і таблиці.', 'Відкрити сітку', 'cup')}
         {leagueView && (
           <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-5">
             <div className={tab === 'matches' ? 'fade-in' : 'hidden lg:block'}>
-              <RoundPanel season={season} dispatch={dispatch} ask={ask} />
+              <RoundPanel
+                teamIds={custom ? custom.teamIds : league.teamIds}
+                matches={matches}
+                currentRound={custom ? custom.currentRound : season.currentRound}
+                rounds={custom ? customRounds(custom) : totalRounds(season)}
+                dispatch={dispatch}
+                ask={ask}
+              />
             </div>
-            <div className={tab === 'table' ? 'fade-in' : 'hidden lg:block'}>
-              <StandingsTable rows={rows} zones={league.zones} formOf={(id) => teamForm(id, season.matches)} onTeam={setTeamId} />
+            <div className={`min-w-0 ${tab === 'table' ? 'fade-in' : 'hidden lg:block'}`}>
+              <StandingsTable
+                rows={rows}
+                zones={custom ? customZones(custom) : league.zones}
+                formOf={(id) => teamForm(id, matches)}
+                onTeam={setTeamId}
+              />
             </div>
           </div>
         )}
-        {tab === 'cup' && (
-          <CupScreen view={cupView} onView={setCupView} season={season} rows={rows} dispatch={dispatch} ask={ask} />
-        )}
+        {tab === 'cup' &&
+          (custom ? (
+            custom.cup ? (
+              <div className="space-y-3">
+                <Bracket cup={custom.cup} cupId={custom.id} name={custom.name} dispatch={dispatch} ask={ask} />
+                <button
+                  type="button"
+                  className="btn mx-auto flex w-full max-w-md !text-rose-300"
+                  onClick={() => ask('Почати турнір заново? Жереб і всі рахунки буде стерто.', () => dispatch({ type: 'resetCustom' }))}
+                >
+                  ↻ Почати турнір заново
+                </button>
+              </div>
+            ) : (
+              wrongFormat('Це ліга: кубкової сітки тут немає.', 'Відкрити матчі', 'matches')
+            )
+          ) : (
+            <CupScreen view={cupView} onView={setCupView} league={league} season={season} rows={rows} dispatch={dispatch} ask={ask} />
+          ))}
         {tab === 'stats' && <StatsScreen state={state} selection={stats} onSelect={setStats} onTeam={setTeamId} />}
         {tab === 'history' && <HistoryScreen history={state.history} />}
       </main>
@@ -145,21 +237,18 @@ export default function App() {
         ))}
       </nav>
 
-      {teamId && (
-        <TeamModal
-          key={teamId}
-          teamId={teamId}
-          season={season}
-          rows={rows}
-          superCup={superCupTie(season, rows)}
-          strength={strengthOf(state, teamId)}
-          onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
-          onFullStats={() => {
-            setStats({ view: 'h2h', a: teamId, b: stats.b === teamId ? '' : stats.b });
-            setTeamId(null);
-            go('stats');
+      {teamModal()}
+
+      {creating && (
+        <CreateTournament
+          category={home.category}
+          onClose={() => setCreating(false)}
+          onCreate={(draft) => {
+            dispatch({ type: 'createCustom', draft });
+            setCreating(false);
+            setHome({ mode: 'custom', category: draft.category });
+            go(draft.format === 'cup' ? 'cup' : 'matches');
           }}
-          onClose={() => setTeamId(null)}
         />
       )}
 

@@ -1,0 +1,17 @@
+{
+  "id": "eng-premier",
+  "name": "Англійська Прем'єр-ліга",
+  "country": "Англія",
+  "startYear": 2026,
+  "tiebreak": "goals",
+  "teamIds": [
+    "arsenal", "man-city", "liverpool", "chelsea", "man-united", "aston-villa", "newcastle", "tottenham",
+    "brighton", "bournemouth", "nottingham", "crystal-palace", "brentford", "everton", "fulham", "leeds",
+    "sunderland", "coventry", "ipswich", "hull"
+  ],
+  "zones": [
+    { "id": "champions", "from": 1, "to": 4, "label": "Ліга чемпіонів" },
+    { "id": "europe", "from": 5, "to": 5, "label": "Ліга Європи" },
+    { "id": "relegation", "from": 18, "to": 20, "label": "Виліт" }
+  ]
+}

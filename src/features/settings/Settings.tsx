@@ -1,6 +1,7 @@
 import { useRef, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { Modal } from '../../components/Modal';
+import { countryOf } from '../../data/countries';
 import type { GameState } from '../../domain/types';
 import type { Action } from '../../state/reducer';
 import { deserialize, downloadSave } from '../../state/save';
@@ -15,6 +16,7 @@ interface Props {
 export function Settings({ state, dispatch, ask, onClose }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('');
+  const country = countryOf(state.activeLeagueId).name;
 
   const importFile = async (file: File) => {
     try {
@@ -47,18 +49,22 @@ export function Settings({ state, dispatch, ask, onClose }: Props) {
           if (file) void importFile(file);
         }}
       />
-      <button
-        type="button"
-        className="btn w-full !text-rose-300"
-        onClick={() =>
-          ask('Почати наступний сезон? Чемпіон, кубки й таблиця підуть в архів, а самі матчі буде стерто.', () => {
-            dispatch({ type: 'newSeason' });
-            setStatus('Почато новий сезон ✓');
-          })
-        }
-      >
-        ★ Новий сезон
-      </button>
+      {state.activeCustomId ? (
+        <p className="text-sm text-slate-400">«Новий сезон» — для реальних ліг: спершу відкрийте країну на Головній.</p>
+      ) : (
+        <button
+          type="button"
+          className="btn w-full !text-rose-300"
+          onClick={() =>
+            ask(`Почати наступний сезон (${country})? Чемпіон, кубки й таблиця підуть в архів, а самі матчі буде стерто.`, () => {
+              dispatch({ type: 'newSeason' });
+              setStatus('Почато новий сезон ✓');
+            })
+          }
+        >
+          ★ Новий сезон · {country}
+        </button>
+      )}
       <p role="status" className="text-sm text-emerald-300">
         {status}
       </p>

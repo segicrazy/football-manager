@@ -24,13 +24,21 @@ function Pattern({ pattern, color }: { pattern: CrestPattern; color: string }) {
   }
 }
 
+/** Команди без заданої емблеми отримують різні форми й візерунки, стабільні для кожної. */
+function defaultCrest(id: string): { shape: CrestShape; pattern: CrestPattern } {
+  const hash = [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const shapes = Object.keys(SHAPES) as CrestShape[];
+  const patterns: CrestPattern[] = ['halves', 'stripes', 'hoops', 'sash', 'chief'];
+  return { shape: shapes[hash % shapes.length], pattern: patterns[(hash >>> 8) % patterns.length] };
+}
+
 export function TeamCrest({ team, size = 32 }: { team: Team; size?: number }) {
   const clip = useId();
   if (team.logo) {
     return <img src={`${import.meta.env.BASE_URL}${team.logo}`} alt="" width={size} height={size} className="shrink-0 object-contain" />;
   }
   const [primary, secondary] = team.colors;
-  const { shape, pattern } = team.crest ?? { shape: 'shield', pattern: 'halves' };
+  const { shape, pattern } = team.crest ?? defaultCrest(team.id);
   const path = SHAPES[shape];
 
   return (

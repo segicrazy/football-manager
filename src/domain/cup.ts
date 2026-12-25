@@ -1,38 +1,96 @@
-// Кубок на 16 команд. Переможець пари i проходить у пару floor(i/2) наступного раунду,
-// але пари наступних раундів можна переставити вручну.
+// Турнір на виліт довільного розміру. Переможець пари i у сітці проходить у пару floor(i/2)
+// наступного раунду (пари можна переставити вручну). У кубках із жеребом кожен раунд тягнуть заново.
+// У будь-якому раунді можуть приєднуватися нові команди (entrants).
 import { shuffle, type Rng } from './random';
 import type { Cup, Tie } from './types';
 
-export const ROUND_SIZES = [8, 4, 2, 1];
-export const ROUND_NAMES = ['1/8 фіналу', '1/4 фіналу', '1/2 фіналу', 'Фінал'];
-export const FINAL = ROUND_SIZES.length - 1;
+export type ScoreField = 'homeGoals' | 'awayGoals' | 'homePens' | 'awayPens' | 'homeGoals2' | 'awayGoals2';
 
-export type ScoreField = 'homeGoals' | 'awayGoals' | 'homePens' | 'awayPens';
-
-export function emptyTie(homeId: string | null = null, awayId: string | null = null): Tie {
-  return { homeId, awayId, homeGoals: null, awayGoals: null, homePens: null, awayPens: null };
+export function emptyTie(homeId: string | null = null, awayId: string | null = null, legs?: 1 | 2): Tie {
+  const tie: Tie = { homeId, awayId, homeGoals: null, awayGoals: null, homePens: null, awayPens: null };
+  return legs === 2 ? { ...tie, legs: 2, homeGoals2: null, awayGoals2: null } : tie;
 }
 
-export function createCup(): Cup {
-  return { rounds: ROUND_SIZES.map((size) => Array.from({ length: size }, () => emptyTie())) };
+export interface CupRoundSpec {
+  name: string;
+  size: number;
+  entrants?: string[];
+  legs?: 1 | 2;
 }
 
-export const isDraw = (t: Tie) => t.homeGoals !== null && t.homeGoals === t.awayGoals;
-export const hasScore = (t: Tie) => t.homeGoals !== null || t.awayGoals !== null;
+export function createCup(specs: CupRoundSpec[], redraw = false): Cup {
+  return {
+    rounds: specs.map((s) => Array.from({ length: s.size }, () => emptyTie(null, null, s.legs))),
+    entrants: specs.map((s) => [...(s.entrants ?? [])]),
+    names: specs.map((s) => s.name),
+    redraw,
+  };
+}
+
+/** Назва раунду звичайної сітки за кількістю пар. */
+export const stageName = (ties: number) => (ties === 1 ? 'Фінал' : `1/${ties} фіналу`);
+
+/**
+ * Сітка для будь-якої кількості команд (2..64). Якщо це не степінь двійки, перший раунд —
+ * кваліфікаційний, а решта команд проходить далі автоматично. Перші раунди вже жеребковані.
+ */
+export function createBracket(teamIds: readonly string[], legs: 1 | 2 = 1, rng: Rng = Math.random): Cup {
+  const ids = shuffle(teamIds, rng);
+  let main = 1;
+  while (main * 2 <= ids.length) main *= 2;
+  const extra = ids.length - main;
+
+  const specs: CupRoundSpec[] = [];
+  if (extra) specs.push({ name: 'Кваліфікація', size: extra, entrants: ids.slice(0, 2 * extra), legs });
+  for (let size = main / 2; size >= 1; size /= 2) specs.push({ name: stageName(size), size, legs });
+  const first = extra ? 1 : 0;
+  specs[first].entrants = ids.slice(2 * extra);
+
+  const cup = createCup(specs);
+  const fill = (round: number, list: (string | null)[]) => {
+    cup.rounds[round] = cup.rounds[round].map((_, i) => emptyTie(list[2 * i] ?? null, list[2 * i + 1] ?? null, legs));
+  };
+  fill(0, cup.entrants[0]);
+  // Команди з проходом стають після місць, які займуть переможці кваліфікації.
+  if (extra) fill(1, [...Array<null>(extra).fill(null), ...cup.entrants[1]]);
+  return cup;
+}
+
+export const finalRound = (cup: Cup) => cup.rounds.length - 1;
+
+const firstLegDone = (t: Tie) => t.homeGoals !== null && t.awayGoals !== null;
+
+/** Сумарний рахунок; null, доки не введені всі матчі протистояння. */
+export function aggregate(t: Tie): [number, number] | null {
+  if (!firstLegDone(t)) return null;
+  if (t.legs !== 2) return [t.homeGoals!, t.awayGoals!];
+  if (t.homeGoals2 == null || t.awayGoals2 == null) return null;
+  return [t.homeGoals! + t.homeGoals2, t.awayGoals! + t.awayGoals2];
+}
+
+export const isDraw = (t: Tie) => {
+  const total = aggregate(t);
+  return total !== null && total[0] === total[1];
+};
+
+export const hasScore = (t: Tie) => [t.homeGoals, t.awayGoals, t.homeGoals2, t.awayGoals2].some((g) => g != null);
 
 export function winnerOf(t: Tie): string | null {
-  if (!t.homeId || !t.awayId || t.homeGoals === null || t.awayGoals === null) return null;
-  if (t.homeGoals !== t.awayGoals) return t.homeGoals > t.awayGoals ? t.homeId : t.awayId;
+  const total = aggregate(t);
+  if (!t.homeId || !t.awayId || !total) return null;
+  if (total[0] !== total[1]) return total[0] > total[1] ? t.homeId : t.awayId;
   if (t.homePens === null || t.awayPens === null || t.homePens === t.awayPens) return null;
   return t.homePens > t.awayPens ? t.homeId : t.awayId;
 }
 
-export const cupWinner = (cup: Cup) => winnerOf(cup.rounds[FINAL][0]);
+export const cupWinner = (cup: Cup) => winnerOf(cup.rounds[finalRound(cup)][0]);
 
-/** Хто може грати в раунді: у 1/8 — всі, далі — переможці попереднього. */
-export function roundPool(cup: Cup, round: number, teamIds: readonly string[]): string[] {
-  if (round === 0) return [...teamIds];
-  return cup.rounds[round - 1].map(winnerOf).filter((id): id is string => id !== null);
+const isId = (id: string | null): id is string => id !== null;
+
+/** Хто може грати в раунді: переможці попереднього та нові учасники. */
+export function roundPool(cup: Cup, round: number): string[] {
+  const winners = round === 0 ? [] : cup.rounds[round - 1].map(winnerOf).filter(isId);
+  return [...winners, ...cup.entrants[round]];
 }
 
 /**
@@ -55,7 +113,8 @@ function withPositions(ties: Tie[], positions: (string | null)[]): Tie[] {
     const homeId = positions[2 * i];
     const awayId = positions[2 * i + 1];
     if (homeId === tie.homeId && awayId === tie.awayId) return tie;
-    if (homeId && awayId && homeId === tie.awayId && awayId === tie.homeId) {
+    // Обмін місцями в одноматчевій парі розвертає рахунок.
+    if (tie.legs !== 2 && homeId && awayId && homeId === tie.awayId && awayId === tie.homeId) {
       return {
         homeId,
         awayId,
@@ -65,16 +124,18 @@ function withPositions(ties: Tie[], positions: (string | null)[]): Tie[] {
         awayPens: tie.homePens,
       };
     }
-    return emptyTie(homeId, awayId);
+    return emptyTie(homeId, awayId, tie.legs);
   });
 }
 
 /** Переносить зміни переможців у наступні раунди, зберігаючи ручну розстановку. */
 function propagate(prev: Cup, next: Cup): Cup {
   const rounds = [...next.rounds];
+  const result = { ...next, rounds };
   for (let r = 1; r < rounds.length; r++) {
     const before = prev.rounds[r - 1].map(winnerOf);
     const after = rounds[r - 1].map(winnerOf);
+    const pool = new Set(roundPool(result, r));
     const positions = positionsOf(rounds[r]);
 
     // Новий переможець займає місце попереднього переможця тієї ж пари.
@@ -84,20 +145,22 @@ function propagate(prev: Cup, next: Cup): Cup {
       if (p >= 0) positions[p] = after[i] && !positions.includes(after[i]) ? after[i] : null;
     });
     for (let p = 0; p < positions.length; p++) {
-      if (positions[p] !== null && !after.includes(positions[p])) positions[p] = null;
+      if (positions[p] !== null && !pool.has(positions[p]!)) positions[p] = null;
     }
-    after.forEach((id, i) => {
-      if (id === null || positions.includes(id)) return;
-      positions[positions[i] === null ? i : positions.indexOf(null)] = id;
-    });
+    if (!next.redraw) {
+      after.forEach((id, i) => {
+        if (id === null || positions.includes(id)) return;
+        positions[positions[i] === null ? i : positions.indexOf(null)] = id;
+      });
+    }
 
     rounds[r] = withPositions(rounds[r], positions);
   }
-  return { rounds };
+  return result;
 }
 
 const replaceRound = (cup: Cup, round: number, ties: Tie[]): Cup =>
-  propagate(cup, { rounds: cup.rounds.map((old, r) => (r === round ? ties : old)) });
+  propagate(cup, { ...cup, rounds: cup.rounds.map((old, r) => (r === round ? ties : old)) });
 
 /** Ручна пара. Команда, яка вже стоїть в іншій парі раунду, міняється місцями. */
 export function setPair(cup: Cup, round: number, slot: number, homeId: string | null, awayId: string | null): Cup {
@@ -131,15 +194,15 @@ export function setScore(cup: Cup, round: number, slot: number, patch: Partial<P
   );
 }
 
-export const canDraw = (cup: Cup, round: number, teamIds: readonly string[]) =>
-  roundPool(cup, round, teamIds).length === 2 * ROUND_SIZES[round] &&
+export const canDraw = (cup: Cup, round: number) =>
+  roundPool(cup, round).length === 2 * cup.rounds[round].length &&
   !cup.rounds.slice(round + 1).some((ties) => ties.some(hasScore));
 
 /** Випадкове жеребкування раунду; доступне, коли відомі всі учасники. */
-export function drawCupRound(cup: Cup, round: number, teamIds: readonly string[], rng: Rng = Math.random): Cup {
-  if (!canDraw(cup, round, teamIds)) return cup;
-  const pool = shuffle(roundPool(cup, round, teamIds), rng);
-  const ties = Array.from({ length: ROUND_SIZES[round] }, (_, i) => emptyTie(pool[2 * i], pool[2 * i + 1]));
+export function drawCupRound(cup: Cup, round: number, rng: Rng = Math.random): Cup {
+  if (!canDraw(cup, round)) return cup;
+  const pool = shuffle(roundPool(cup, round), rng);
+  const ties = cup.rounds[round].map((t, i) => emptyTie(pool[2 * i], pool[2 * i + 1], t.legs));
   return replaceRound(cup, round, ties);
 }
 
@@ -149,11 +212,13 @@ export const canClearRound = (cup: Cup, round: number) =>
   cup.rounds[round].some((t) => hasScore(t) || t.homeId !== null || t.awayId !== null);
 
 /**
- * Стирає рахунки раунду. З removePairs — ще й пари: у 1/8 вони лишаються порожніми,
- * далі повертаються до порядку сітки за переможцями.
+ * Стирає рахунки раунду. З removePairs — ще й пари: у першому раунді та кубках із жеребом вони
+ * лишаються порожніми, у сітці повертаються до порядку переможців.
  */
 export function clearRound(cup: Cup, round: number, removePairs: boolean): Cup {
   if (!canClearRound(cup, round)) return cup;
-  const ties = cup.rounds[round].map((t) => (removePairs ? emptyTie() : emptyTie(t.homeId, t.awayId)));
+  const ties = cup.rounds[round].map((t) =>
+    removePairs ? emptyTie(null, null, t.legs) : emptyTie(t.homeId, t.awayId, t.legs),
+  );
   return replaceRound(cup, round, ties);
 }

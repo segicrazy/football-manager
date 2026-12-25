@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { Modal } from '../../components/Modal';
-import { teams } from '../../data';
-import type { Tie } from '../../domain/types';
+import type { Team, Tie } from '../../domain/types';
 
 interface Props {
   tie: Tie | null;
+  /** Команди країни. */
+  options: Team[];
   manual: boolean;
   /** null — повернути автоматичну пару. */
   onSave: (pair: [string, string] | null) => void;
   onClose: () => void;
 }
 
-export function SuperCupEditor({ tie, manual, onSave, onClose }: Props) {
+export function SuperCupEditor({ tie, options: list, manual, onSave, onClose }: Props) {
   const [homeId, setHomeId] = useState(tie?.homeId ?? '');
   const [awayId, setAwayId] = useState(tie?.awayId ?? '');
-  const options = [...teams.values()].sort((a, b) => a.name.localeCompare(b.name, 'uk'));
+  const options = [...list].sort((a, b) => a.name.localeCompare(b.name, 'uk'));
 
   const select = (label: string, value: string, other: string, onChange: (id: string) => void) => (
     <label className="block space-y-1">
