@@ -50,6 +50,7 @@ describe('all-time statistics', () => {
       goalsFor: 5,
       goalsAgainst: 3,
       goalDiff: 2,
+      points: 4,
     });
   });
 

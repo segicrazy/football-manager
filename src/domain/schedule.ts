@@ -10,6 +10,9 @@ const match = (round: number, homeId: string, awayId: string): Match => ({
   awayGoals: null,
 });
 
+/** Ідентифікатор матчу з календаря: виводиться з туру й пари, тож у сейві його не зберігають. */
+export const scheduleId = (round: number, homeId: string, awayId: string) => `${round}:${homeId}>${awayId}`;
+
 /** Кількість турів: коло — це n−1 тур (для непарної кількості n). */
 export const roundCount = (teams: number, legs: 1 | 2) => legs * (teams % 2 ? teams : teams - 1);
 
@@ -33,7 +36,8 @@ export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.ran
   }
 
   const secondLeg = firstLeg.map((m) => match(m.round + n - 1, m.awayId, m.homeId));
-  return legs === 1 ? firstLeg : [...firstLeg, ...secondLeg];
+  const all = legs === 1 ? firstLeg : [...firstLeg, ...secondLeg];
+  return all.map((m) => ({ ...m, id: scheduleId(m.round, m.homeId, m.awayId) }));
 }
 
 /**

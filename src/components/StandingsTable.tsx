@@ -6,7 +6,9 @@ import { TeamCrest } from './TeamCrest';
 
 const ZONE_COLOR: Record<ZoneId, string> = {
   champions: 'bg-sky-400',
+  qualification: 'bg-cyan-200',
   europe: 'bg-violet-400',
+  conference: 'bg-emerald-400',
   playoff: 'bg-orange-400',
   relegation: 'bg-rose-500',
 };

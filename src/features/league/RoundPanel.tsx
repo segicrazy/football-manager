@@ -2,6 +2,7 @@ import { useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { MatchCard } from '../../components/MatchCard';
 import { PairEditor } from '../../components/PairEditor';
+import { usePaged } from '../../components/ShowMore';
 import { getTeam } from '../../data';
 import type { Match } from '../../domain/types';
 import type { Action } from '../../state/reducer';
@@ -23,6 +24,8 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
   const free = teamIds.filter((id) => !busy.has(id));
   // Наполовину введений рахунок — теж ручна робота, його не перезаписуємо.
   const unscored = matches.filter((m) => m.homeGoals === null && m.awayGoals === null);
+  const { visible, more } = usePaged(matches, round);
+  const names = free.slice(0, 12).map((id) => getTeam(id).name).join(', ') + (free.length > 12 ? ` та ще ${free.length - 12}` : '');
 
   const go = (value: number) => dispatch({ type: 'setRound', round: value });
 
@@ -77,7 +80,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
       )}
 
       <ul className="grid gap-1.5 lg:grid-cols-2">
-        {matches.map((m) => (
+        {visible.map((m) => (
           <MatchCard
             key={m.id}
             match={m}
@@ -88,6 +91,11 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
           />
         ))}
       </ul>
+      {more}
+
+      {free.length === 1 && matches.length > 0 && teamIds.length % 2 === 1 && (
+        <p className="text-center text-sm text-slate-400">Відпочиває: {names}</p>
+      )}
 
       {free.length >= 2 && (
         <>
@@ -99,7 +107,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
               🔀 Жеребкування туру
             </button>
           </div>
-          <p className="text-sm text-slate-400">Без пари: {free.map((id) => getTeam(id).name).join(', ')}</p>
+          <p className="text-sm text-slate-400">Без пари: {names}</p>
         </>
       )}
 

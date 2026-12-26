@@ -3,16 +3,18 @@ import { getTeam, teams } from '../../data';
 import { COUNTRIES } from '../../data/countries';
 import { stageName } from '../../domain/cup';
 import { seasonLabel } from '../../domain/season';
-import { headToHead, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
+import { headToHead, statsOwnTeams, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
 
 function stage(g: GameEntry): string {
+  // Кубки, суперкубки чотирьох і турніри конструктора мають власну назву.
+  if (g.stage) return g.stage;
   switch (g.competition) {
     case 'league':
       return `Ліга · тур ${g.round}`;
     case 'cup':
       // У старих архівах назви немає: там був лише Кубок України на 16 команд.
-      return g.stage ?? `Кубок · ${stageName(8 >> g.round)}`;
+      return `Кубок · ${stageName(8 >> g.round)}`;
     case 'supercup':
       return 'Суперкубок';
     case 'friendly':
@@ -33,8 +35,17 @@ interface Props {
   onChange: (a: string, b: string) => void;
 }
 
-export function H2HView({ state, a, b, onChange }: Props) {
-  const options = [...teams.values()].sort((x, y) => x.name.localeCompare(y.name, 'uk'));
+export function H2HView({ state, a: savedA, b: savedB, onChange }: Props) {
+  const own = statsOwnTeams(state);
+  const options = [...teams.values(), ...own].sort((x, y) => x.name.localeCompare(y.name, 'uk'));
+  // Обрана власна команда могла зникнути разом із турніром.
+  const known = (id: string) => (options.some((t) => t.id === id) ? id : '');
+  const a = known(savedA);
+  const b = known(savedB);
+  const groups = [
+    ...COUNTRIES.map((c) => ({ label: c.name, list: options.filter((t) => t.country === c.id) })),
+    { label: 'Власні команди', list: options.filter((t) => !t.country) },
+  ].filter((g) => g.list.length > 0);
 
   const select = (label: string, value: string, other: string, set: (id: string) => void) => (
     <label className="flex min-w-0 flex-col items-center gap-2">
@@ -42,15 +53,13 @@ export function H2HView({ state, a, b, onChange }: Props) {
       {value ? <TeamCrest team={getTeam(value)} size={56} /> : <span className="size-14 rounded-full border border-dashed border-slate-600" />}
       <select className="field w-full min-w-0 !px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
         <option value="">— оберіть —</option>
-        {COUNTRIES.map((c) => (
-          <optgroup key={c.id} label={c.name}>
-            {options
-              .filter((t) => t.country === c.id)
-              .map((t) => (
-                <option key={t.id} value={t.id} disabled={t.id === other}>
-                  {t.name}
-                </option>
-              ))}
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.list.map((t) => (
+              <option key={t.id} value={t.id} disabled={t.id === other}>
+                {t.name}
+              </option>
+            ))}
           </optgroup>
         ))}
       </select>

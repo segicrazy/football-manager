@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
+import { usePaged } from '../../components/ShowMore';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
 import { countryOf } from '../../data/countries';
-import { canClearRound, canDraw, cupWinner, hasScore, isLocked, roundPool, winnerOf } from '../../domain/cup';
+import { canClearRound, canDraw, canSetLegs, cupWinner, hasScore, isLocked, roundPool, winnerOf } from '../../domain/cup';
 import { isLeagueComplete, superCupTie } from '../../domain/season';
 import type { StandingRow } from '../../domain/standings';
 import type { Cup, League, Season } from '../../domain/types';
@@ -30,6 +31,7 @@ export function CupScreen({ view, onView, league, season, rows, dispatch, ask }:
   const country = countryOf(league.id);
   // Після зміни країни у view може лишитися кубок іншої.
   const def = country.cups.find((c) => c.id === view) ?? (view === 'super' ? undefined : country.cups[0]);
+  const { superCup } = country;
 
   return (
     <div className="space-y-3">
@@ -44,7 +46,15 @@ export function CupScreen({ view, onView, league, season, rows, dispatch, ask }:
         </button>
       </div>
       {def ? (
-        <Bracket key={def.id} cup={season.cups[def.id]} cupId={def.id} name={def.name} dispatch={dispatch} ask={ask} />
+        <Bracket key={def.id} cup={season.cups[def.id]} cupId={def.id} name={def.name} legsChoice={def.legsChoice} dispatch={dispatch} ask={ask} />
+      ) : superCup.format === 'four' ? (
+        <div className="space-y-3">
+          <h2 className="text-center font-bold">{superCup.name}</h2>
+          <p className="text-center text-sm text-slate-400">
+            Фінал чотирьох за підсумками минулого сезону: чемпіон, віцечемпіон і фіналісти Кубка (або наступні в таблиці).
+          </p>
+          <Bracket key={superCup.id} cup={season.cups[superCup.id]} cupId={superCup.id} name={superCup.name} dispatch={dispatch} ask={ask} />
+        </div>
       ) : (
         <SuperCup league={league} season={season} rows={rows} dispatch={dispatch} />
       )}
@@ -56,11 +66,12 @@ interface BracketProps {
   cup: Cup;
   cupId: string;
   name: string;
+  legsChoice?: boolean;
   dispatch: Dispatch<Action>;
   ask: Ask;
 }
 
-export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
+export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: BracketProps) {
   // Відкриваємо перший раунд, де ще не всі переможці відомі.
   const [round, setRound] = useState(() => {
     const open = cup.rounds.findIndex((ties) => ties.some((t) => !winnerOf(t)));
@@ -68,6 +79,7 @@ export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
   });
   const [editing, setEditing] = useState<{ round: number; slot: number } | null>(null);
   const current = Math.min(round, cup.rounds.length - 1);
+  const { visible, more } = usePaged(cup.rounds[current], current);
   // Раундів буває вісім: обраний прокручуємо в межі стрічки.
   const activeTab = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -114,6 +126,22 @@ export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
       <button type="button" className="btn col-span-2 !text-rose-300" disabled={!canClearRound(cup, r)} onClick={() => clear(r)}>
         🧹 Очистити раунд
       </button>
+      {legsChoice && cup.rounds[r].length === 2 && (
+        <div className="segmented col-span-2 grid-cols-2">
+          {([1, 2] as const).map((legs) => (
+            <button
+              key={legs}
+              type="button"
+              aria-pressed={(cup.rounds[r][0].legs ?? 1) === legs}
+              disabled={!canSetLegs(cup, r)}
+              onClick={() => dispatch({ type: 'cupSetLegs', cupId, round: r, legs })}
+              className="disabled:opacity-50"
+            >
+              {legs === 1 ? '1 матч' : '2 матчі'}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -173,10 +201,11 @@ export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
           {cup.redraw && waiting ? ' · спершу дограйте попередні раунди' : ''}
         </p>
         <div key={current} className="fade-in grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {cup.rounds[current].map((_, slot) => (
+          {visible.map((_, slot) => (
             <div key={slot}>{card(current, slot)}</div>
           ))}
         </div>
+        {more}
       </div>
 
       {tree && (
@@ -216,7 +245,9 @@ export function Bracket({ cup, cupId, name, dispatch, ask }: BracketProps) {
 
 function SuperCup({ league, season, rows, dispatch }: Pick<ScreenProps, 'league' | 'season' | 'rows' | 'dispatch'>) {
   const country = countryOf(league.id);
-  const { name, timing } = country.superCup;
+  const { superCup } = country;
+  const { name } = superCup;
+  const timing = superCup.format === 'match' ? superCup.timing : 'start';
   const tie = superCupTie(season, rows);
   const complete = isLeagueComplete(league, season);
   const winner = tie && winnerOf(tie);

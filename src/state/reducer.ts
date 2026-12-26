@@ -1,7 +1,7 @@
 import { DEFAULT_LEAGUE_ID, getLeague, getTeam, registerCustomTeams, teams } from '../data';
-import { countryOf } from '../data/countries';
+import { countryOf, createSuperFour, superFour } from '../data/countries';
 import * as cups from '../domain/cup';
-import { createCustom, type CustomDraft } from '../domain/custom';
+import { createCustom, restartCustom, type CustomDraft } from '../domain/custom';
 import { newId } from '../domain/random';
 import { drawRound, generateSchedule, roundCount } from '../domain/schedule';
 import { seasonTable, summarizeSeason, superCupPair, superCupTie } from '../domain/season';
@@ -14,6 +14,8 @@ export type Action =
   | { type: 'createCustom'; draft: CustomDraft }
   | { type: 'deleteCustom'; id: string }
   | { type: 'resetCustom' }
+  | { type: 'setCustomStats'; id: string; value: boolean }
+  | { type: 'cupSetLegs'; cupId: string; round: number; legs: 1 | 2 }
   | { type: 'setRound'; round: number }
   | { type: 'addMatch'; homeId: string; awayId: string }
   | { type: 'updatePair'; id: string; homeId: string; awayId: string }
@@ -46,18 +48,22 @@ export type Action =
 /** Пара Суперкубка перед стартом сезону: за минулим сезоном або реальна стартова. */
 function openingPair(leagueId: string, previous?: SeasonSummary): [string, string] | null {
   const { superCup } = countryOf(leagueId);
-  if (superCup.timing !== 'start') return null;
+  if (superCup.format !== 'match' || superCup.timing !== 'start') return null;
   return (previous && superCupPair(previous.table, previous.cupWinnerId)) ?? superCup.initialPair ?? null;
 }
 
 export function createSeason(leagueId: string, startYear = getLeague(leagueId).startYear, previous?: SeasonSummary): Season {
-  const { cups: defs } = countryOf(leagueId);
+  const { cups: defs, superCup } = countryOf(leagueId);
+  const bracket =
+    superCup.format === 'four'
+      ? { [superCup.id]: createSuperFour(previous ? superFour(previous) : superCup.initial) }
+      : {};
   return {
     leagueId,
     startYear,
     currentRound: 1,
     matches: [],
-    cups: Object.fromEntries(defs.map((def) => [def.id, def.create(previous)])),
+    cups: { ...Object.fromEntries(defs.map((def) => [def.id, def.create(previous)])), ...bracket },
     superCup: null,
     superPair: null,
     superAuto: openingPair(leagueId, previous),
@@ -164,6 +170,8 @@ function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): Cup {
       return autoRound(cup, action.round, randomScore);
     case 'cupAutoAll':
       return cup.rounds.reduce((next, _, round) => autoRound(next, round, randomScore), cup);
+    case 'cupSetLegs':
+      return cups.setLegs(cup, action.round, action.legs);
     case 'cupDraw':
       return cups.drawCupRound(cup, action.round);
     case 'cupClearRound':
@@ -304,10 +312,7 @@ function reduceLeague<T extends LeagueData>(
 }
 
 function reduceCustom(t: CustomTournament, action: Action, randomScore: RandomScore): CustomTournament {
-  if (action.type === 'resetCustom') {
-    const fresh = createCustom(t);
-    return fresh ? { ...fresh, id: t.id } : t;
-  }
+  if (action.type === 'resetCustom') return restartCustom(t);
   if (action.type.startsWith('cup')) {
     if (!t.cup) return t;
     const cup = reduceCup(t.cup, action, randomScore);
@@ -334,9 +339,15 @@ export function reducer(state: GameState, action: Action): GameState {
     case 'createCustom': {
       // Спершу реєструємо власні команди: вони потрібні вже під час створення.
       registerCustomTeams([...customTeamsOf(state), ...action.draft.teams]);
-      const created = createCustom(action.draft);
+      const created = createCustom(action.draft, Math.random, state.seasons[state.activeLeagueId].startYear);
       return created ? { ...state, customs: [...state.customs, created], activeCustomId: created.id } : state;
     }
+
+    case 'setCustomStats':
+      return {
+        ...state,
+        customs: state.customs.map((c) => (c.id === action.id ? { ...c, includeInStats: action.value } : c)),
+      };
 
     case 'deleteCustom': {
       const removed = state.customs.find((c) => c.id === action.id);

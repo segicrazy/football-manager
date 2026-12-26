@@ -1,5 +1,6 @@
 // Реєстр бази: будь-який JSON у teams/ чи leagues/ підхоплюється автоматично.
 import type { League, Team } from '../domain/types';
+import { europeLeagues, europeTeams } from './europe';
 import { englandTeams } from './teams/england';
 
 const teamFiles = import.meta.glob<Team[]>('./teams/*.json', { eager: true, import: 'default' });
@@ -12,10 +13,13 @@ export const teams: ReadonlyMap<string, Team> = new Map(
       .flat()
       .map((t) => ({ country: 'ukraine', ...t })),
     ...englandTeams,
+    ...europeTeams,
   ].map((t) => [t.id, t]),
 );
 
-export const leagues: ReadonlyMap<string, League> = new Map(Object.values(leagueFiles).map((l) => [l.id, l]));
+export const leagues: ReadonlyMap<string, League> = new Map(
+  [...Object.values(leagueFiles), ...europeLeagues].map((l) => [l.id, l]),
+);
 
 export const DEFAULT_LEAGUE_ID = 'ukr-premier';
 

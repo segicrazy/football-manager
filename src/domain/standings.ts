@@ -68,12 +68,12 @@ export function computeStandings(
 ): StandingRow[] {
   const rows = [...tally(teamIds, matches).values()];
 
-  // Мікротаблиця для кожної групи команд з однаковими очками.
-  const mini = new Map<string, StandingRow>();
-  for (const points of new Set(rows.map((r) => r.points))) {
-    const group = rows.filter((r) => r.points === points).map((r) => r.teamId);
-    for (const [id, row] of tally(group, matches)) mini.set(id, row);
-  }
+  // Мікротаблиці груп з однаковими очками — за один прохід: враховуються лише матчі між рівними.
+  const points = new Map(rows.map((r) => [r.teamId, r.points]));
+  const mini = tally(
+    teamIds,
+    matches.filter((m) => points.get(m.homeId) === points.get(m.awayId)),
+  );
 
   return rows.sort((a, b) => {
     const x = mini.get(a.teamId)!;
@@ -91,14 +91,22 @@ export function computeStandings(
   });
 }
 
-/** Результати останніх зіграних матчів команди, від старішого до новішого. */
-export function teamForm(teamId: string, matches: readonly Match[], limit = 5): Result[] {
-  return matches
-    .filter((m) => (m.homeId === teamId || m.awayId === teamId) && m.homeGoals !== null && m.awayGoals !== null)
-    .sort((a, b) => a.round - b.round)
-    .slice(-limit)
-    .map((m) => {
-      const diff = (m.homeGoals! - m.awayGoals!) * (m.homeId === teamId ? 1 : -1);
-      return diff > 0 ? 'W' : diff < 0 ? 'L' : 'D';
-    });
+/** Результати останніх зіграних матчів кожної команди, від старішого до новішого. */
+export function teamForms(matches: readonly Match[], limit = 5): Map<string, Result[]> {
+  const forms = new Map<string, Result[]>();
+  const push = (teamId: string, diff: number) => {
+    const list = forms.get(teamId) ?? [];
+    list.push(diff > 0 ? 'W' : diff < 0 ? 'L' : 'D');
+    if (list.length > limit) list.shift();
+    forms.set(teamId, list);
+  };
+  for (const m of [...matches].sort((a, b) => a.round - b.round)) {
+    if (m.homeGoals === null || m.awayGoals === null) continue;
+    push(m.homeId, m.homeGoals - m.awayGoals);
+    push(m.awayId, m.awayGoals - m.homeGoals);
+  }
+  return forms;
 }
+
+export const teamForm = (teamId: string, matches: readonly Match[], limit = 5): Result[] =>
+  teamForms(matches, limit).get(teamId) ?? [];

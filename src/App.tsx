@@ -7,7 +7,7 @@ import { getLeague, nameOf } from './data';
 import { countryOf } from './data/countries';
 import { customZones } from './domain/custom';
 import { seasonLabel, seasonTable, superCupTie } from './domain/season';
-import { computeStandings, teamForm } from './domain/standings';
+import { computeStandings, teamForms } from './domain/standings';
 import type { CustomTournament } from './domain/types';
 import { CreateTournament } from './features/constructor/CreateTournament';
 import { Bracket, CupScreen, type CupView } from './features/cup/CupScreen';
@@ -50,6 +50,7 @@ export default function App() {
   const matches = custom ? custom.matches : season.matches;
   const rows = custom ? computeStandings(custom.teamIds, custom.matches, nameOf, 'goals') : seasonTable(league, season);
   const isCustomCup = custom?.format === 'cup';
+  const forms = teamForms(matches);
 
   const matchTab = tab === 'matches' || tab === 'table';
   const leagueView = matchTab && !isCustomCup;
@@ -97,18 +98,23 @@ export default function App() {
     const own = custom && tab !== 'stats' && custom.teamIds.includes(teamId) ? custom : null;
     const realRows = own || custom ? seasonTable(league, season) : rows;
     const ownCups = own?.cup ? [{ name: own.name, cup: own.cup }] : [];
+    const { superCup } = country;
+    const countryCups = [
+      ...country.cups.map((def) => ({ name: def.tab, cup: season.cups[def.id] })),
+      ...(superCup.format === 'four' ? [{ name: 'Суперкубок', cup: season.cups[superCup.id] }] : []),
+    ];
     return (
       <TeamModal
         key={teamId}
         teamId={teamId}
         matches={own ? own.matches : season.matches}
-        cups={own ? ownCups : country.cups.map((def) => ({ name: def.tab, cup: season.cups[def.id] }))}
+        cups={own ? ownCups : countryCups}
         rows={own ? (own.format === 'cup' ? [] : rows) : realRows}
         superCup={own ? null : superCupTie(season, realRows)}
         strength={strengthOf(state, teamId)}
         onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
         onFullStats={
-          own
+          own && !own.includeInStats
             ? undefined
             : () => {
                 setStats({ view: 'h2h', a: teamId, b: stats.b === teamId ? '' : stats.b });
@@ -157,6 +163,17 @@ export default function App() {
 
       {/* key за турніром: внутрішній стан екранів не переноситься між турнірами. */}
       <main key={`${state.activeCustomId ?? season.leagueId}:${leagueView ? 'league' : tab}`} className="fade-in pt-2">
+        {custom && (matchTab || tab === 'cup') && (
+          <label className="card mx-auto mb-2 flex min-h-11 max-w-md cursor-pointer items-center gap-3 px-3 text-sm">
+            <input
+              type="checkbox"
+              className="size-5 accent-emerald-500"
+              checked={custom.includeInStats}
+              onChange={(e) => dispatch({ type: 'setCustomStats', id: custom.id, value: e.target.checked })}
+            />
+            Враховувати в загальній статистиці
+          </label>
+        )}
         {tab === 'home' && (
           <HomeScreen
             state={state}
@@ -193,7 +210,7 @@ export default function App() {
               <StandingsTable
                 rows={rows}
                 zones={custom ? customZones(custom) : league.zones}
-                formOf={(id) => teamForm(id, matches)}
+                formOf={(id) => forms.get(id) ?? []}
                 onTeam={setTeamId}
               />
             </div>

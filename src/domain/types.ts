@@ -20,7 +20,7 @@ export interface Team {
   division?: string;
 }
 
-export type ZoneId = 'champions' | 'europe' | 'playoff' | 'relegation';
+export type ZoneId = 'champions' | 'qualification' | 'europe' | 'conference' | 'playoff' | 'relegation';
 
 export interface Zone {
   id: ZoneId;
@@ -110,6 +110,10 @@ export interface CustomTournament {
   currentRound: number;
   matches: Match[];
   cup: Cup | null;
+  /** Чи входять матчі в загальну статистику. */
+  includeInStats: boolean;
+  /** Сезон, у якому турнір рахується в статистиці. */
+  startYear: number;
 }
 
 /** friendly — задел: товариські матчі ще не створюються. */
@@ -137,6 +141,8 @@ export interface SeasonSummary {
   championId: string | null;
   /** Володар головного кубка країни. */
   cupWinnerId: string | null;
+  /** Другий фіналіст головного кубка (для Суперкубка чотирьох). */
+  cupFinalistId?: string | null;
   /** Володарі інших кубків за id. */
   otherCups?: Record<string, string | null>;
   superCup: (Tie & { winnerId: string }) | null;

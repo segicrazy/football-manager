@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { COUNTRIES, NATIONAL_TOURNAMENTS } from '../../data/countries';
 import { getLeague } from '../../data';
 import { firstUnfinishedRound, seasonLabel } from '../../domain/season';
@@ -22,9 +22,9 @@ interface Props {
   onCreate: () => void;
 }
 
-function Flag({ colors }: { colors: string[] }) {
+function Flag({ colors, vertical }: { colors: string[]; vertical?: boolean }) {
   return (
-    <span aria-hidden="true" className="flex h-4 w-6 shrink-0 flex-col overflow-hidden rounded-sm">
+    <span aria-hidden="true" className={`flex h-4 w-6 shrink-0 overflow-hidden rounded-sm ${vertical ? '' : 'flex-col'}`}>
       {colors.map((color, i) => (
         <span key={i} className="flex-1" style={{ background: color }} />
       ))}
@@ -32,13 +32,14 @@ function Flag({ colors }: { colors: string[] }) {
   );
 }
 
-function Entry({ icon, name, hint, onClick }: { icon: string; name: string; hint?: string; onClick?: () => void }) {
+function Entry({ icon, name, hint, badge, onClick }: { icon: string; name: string; hint?: string; badge?: ReactNode; onClick?: () => void }) {
   return (
     <button type="button" className="btn min-h-14 w-full !justify-start text-left" onClick={onClick} disabled={!onClick}>
       <span className="w-8 text-center text-2xl">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block break-words">{name}</span>
         {hint && <span className="block text-xs font-normal text-slate-400">{hint}</span>}
+        {badge}
       </span>
       <span aria-hidden="true" className="text-slate-500">
         ›
@@ -81,7 +82,7 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCust
           return (
             <section key={country.id} className="card p-2" aria-label={country.name}>
               <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : country.leagueId)} className="flex min-h-12 w-full items-center gap-3 px-1 text-left">
-                <Flag colors={country.flag} />
+                <Flag colors={country.flag} vertical={country.verticalFlag} />
                 <span className="flex-1">
                   <span className="block font-bold">{country.name}</span>
                   <span className="block text-xs text-slate-400">Сезон {seasonLabel(startYear)}</span>
@@ -134,6 +135,11 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCust
                     icon={t.format === 'league' ? '⚽' : '🏆'}
                     name={t.name}
                     hint={`${t.format === 'league' ? `Ліга · кіл: ${t.legs}` : `Плей-оф · матчів у парі: ${t.legs}`} · команд: ${t.teamIds.length}`}
+                    badge={
+                      <span className={`mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-semibold ${t.includeInStats ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700/60 text-slate-400'}`}>
+                        {t.includeInStats ? '📈 У статистиці' : 'Ізольований'}
+                      </span>
+                    }
                     onClick={() => onCustom(t)}
                   />
                 </div>

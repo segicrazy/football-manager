@@ -2,22 +2,52 @@
 import { leagues, registerCustomTeams, teams } from '../data';
 import { countryOf } from '../data/countries';
 import { MAX_TEAMS, MIN_TEAMS } from '../domain/custom';
+import { scheduleId } from '../domain/schedule';
 import type { CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { customTeamsOf, initialState } from './reducer';
 
 const APP = 'football-manager';
-/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. */
-const VERSION = 4;
+/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. */
+const VERSION = 5;
 const STORAGE_KEY = `${APP}:save`;
 
 export function serialize(state: GameState, indent = 2): string {
-  return JSON.stringify({ app: APP, version: VERSION, savedAt: new Date().toISOString(), state }, null, indent);
+  const packed = { ...state, customs: state.customs.map(packMatches) };
+  return JSON.stringify({ app: APP, version: VERSION, savedAt: new Date().toISOString(), state: packed }, null, indent);
+}
+
+// Великий турнір — це десятки тисяч матчів, а місце в localStorage обмежене: матч конструктора
+// зберігається масивом [тур, номер господарів, номер гостей, голи, голи, id?].
+function packMatches(t: CustomTournament) {
+  const index = new Map(t.teamIds.map((id, i) => [id, i]));
+  return {
+    ...t,
+    matches: t.matches.map((m) => {
+      const row = [m.round, index.get(m.homeId), index.get(m.awayId), m.homeGoals, m.awayGoals];
+      return m.id === scheduleId(m.round, m.homeId, m.awayId) ? row : [...row, m.id];
+    }),
+  };
+}
+
+function unpackMatches(t: unknown): unknown {
+  if (!isObject(t) || !Array.isArray(t.matches) || !Array.isArray(t.teamIds)) return t;
+  const ids = t.teamIds as string[];
+  return {
+    ...t,
+    matches: t.matches.map((row) => {
+      if (!Array.isArray(row)) return row;
+      const [round, home, away, homeGoals, awayGoals, id] = row;
+      const homeId = ids[home];
+      const awayId = ids[away];
+      return { id: id ?? scheduleId(round, homeId, awayId), round, homeId, awayId, homeGoals, awayGoals };
+    }),
+  };
 }
 
 type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isGoals = (v: unknown) => v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 99);
-const isRound = (v: unknown) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 200;
+const isRound = (v: unknown) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 2 * MAX_TEAMS;
 /** Власні команди сейву, який зараз перевіряється. */
 let customIds = new Set<string>();
 const isTeam = (v: unknown) => typeof v === 'string' && (teams.has(v) || customIds.has(v));
@@ -99,11 +129,19 @@ function isCustom(v: unknown): v is CustomTournament {
     v.teamIds.every(isTeam) &&
     Number.isInteger(v.zonesTop) &&
     Number.isInteger(v.zonesBottom) &&
+    typeof v.includeInStats === 'boolean' &&
+    Number.isInteger(v.startYear) &&
     isRound(v.currentRound) &&
     Array.isArray(v.matches) &&
     v.matches.every(isMatch) &&
     (v.format === 'cup' ? isCup(v.cup) : v.cup === null)
   );
+}
+
+/** Усі сітки сезону: кубки країни та Суперкубок чотирьох. */
+function cupIds(leagueId: string): string[] {
+  const { cups, superCup } = countryOf(leagueId);
+  return [...cups.map((c) => c.id), ...(superCup.format === 'four' ? [superCup.id] : [])];
 }
 
 function isSeason(v: unknown, leagueId: string): v is Season {
@@ -116,7 +154,7 @@ function isSeason(v: unknown, leagueId: string): v is Season {
     Array.isArray(v.matches) &&
     v.matches.every(isMatch) &&
     isObject(v.cups) &&
-    countryOf(leagueId).cups.every((def) => isCup((v.cups as Obj)[def.id])) &&
+    cupIds(leagueId).every((id) => isCup((v.cups as Obj)[id])) &&
     (v.superCup === null || isTie(v.superCup)) &&
     (v.superPair === null || isPair(v.superPair)) &&
     (v.superAuto === null || isPair(v.superAuto))
@@ -177,6 +215,13 @@ function migrateV3(state: unknown): unknown {
   return { ...state, seasons, activeCustomId: null, customs: [] };
 }
 
+/** Версія 4 → 5: турніри конструктора за замовчуванням не входять у статистику. */
+function migrateV4(state: unknown): unknown {
+  if (!isObject(state) || !Array.isArray(state.customs)) return state;
+  const customs = state.customs.map((c) => (isObject(c) ? { ...c, includeInStats: false, startYear: 2026 } : c));
+  return { ...state, customs };
+}
+
 /** Розбирає сейв; кидає Error із зрозумілим текстом, якщо файл не підходить. */
 export function deserialize(text: string): GameState {
   let data: unknown;
@@ -186,12 +231,14 @@ export function deserialize(text: string): GameState {
     throw new Error('Файл не є коректним JSON.');
   }
   if (!isObject(data) || data.app !== APP) throw new Error('Це не сейв футбольного менеджера.');
-  if (![1, 2, 3, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  if (![1, 2, 3, 4, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
   const version = data.version as number;
   let state = data.state;
   if (version === 1) state = migrateV1(state);
   if (version <= 2) state = migrateV2(state);
   if (version <= 3) state = migrateV3(state);
+  if (version <= 4) state = migrateV4(state);
+  if (isObject(state) && Array.isArray(state.customs)) state = { ...state, customs: state.customs.map(unpackMatches) };
 
   const customs = isObject(state) && Array.isArray(state.customs) ? state.customs : [];
   const own = customs.flatMap((c) => (isObject(c) && Array.isArray(c.teams) ? c.teams : []));

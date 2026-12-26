@@ -24,6 +24,7 @@ const draft = (patch: Partial<CustomDraft>): CustomDraft => ({
   teams: [],
   zonesTop: 2,
   zonesBottom: 1,
+  includeInStats: false,
   ...patch,
 });
 const roundTrip = (s: GameState) => expect(deserialize(serialize(s))).toEqual(s);
@@ -129,7 +130,7 @@ describe('constructor', () => {
 
   it('rejects too few or too many teams and clamps zones', () => {
     expect(createCustom(draft({ teamIds: ids.slice(0, 1) }))).toBeNull();
-    expect(createCustom(draft({ teamIds: ids.slice(0, 65) }))).toBeNull();
+    expect(createCustom(draft({ teamIds: ids.slice(0, 257) }))).toBeNull();
     const t = createCustom(draft({ zonesTop: 9, zonesBottom: 9 }))!;
     expect(customZones(t).map((z) => [z.from, z.to])).toEqual([[1, 6]]);
     expect(t.matches).toHaveLength(15);

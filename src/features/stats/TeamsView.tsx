@@ -3,7 +3,7 @@ import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, leagues, teams } from '../../data';
 import { COUNTRIES } from '../../data/countries';
 import { seasonLabel } from '../../domain/season';
-import { computeTeamStats, seasonYears, summaryOnlySeasons, type StatsFilter, type TeamStats } from '../../domain/stats';
+import { computeTeamStats, seasonYears, statsOwnTeams, summaryOnlySeasons, type StatsFilter, type TeamStats } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
 import { strengthOf } from '../../state/reducer';
 
@@ -17,6 +17,7 @@ const COLUMNS: { key: keyof TeamStats; label: string; title: string }[] = [
   { key: 'goalsFor', label: 'З', title: 'Забиті голи' },
   { key: 'goalsAgainst', label: 'Пр', title: 'Пропущені голи' },
   { key: 'goalDiff', label: 'РМ', title: "Різниця м'ячів" },
+  { key: 'points', label: 'О', title: 'Очки' },
 ];
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
@@ -28,7 +29,7 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 ];
 
 const COMPETITIONS: { id: StatsFilter['competition']; label: string }[] = [
-  { id: 'all', label: 'Усі турніри' },
+  { id: 'all', label: 'Усі типи' },
   { id: 'league', label: 'Ліга' },
   { id: 'cup', label: 'Кубки' },
   { id: 'supercup', label: 'Суперкубок' },
@@ -46,7 +47,10 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
   const [sort, setSort] = useState<{ key: SortKey; reversed: boolean }>({ key: 'name', reversed: false });
 
   const [country, setCountry] = useState(() => COUNTRIES.find((c) => c.leagueId === state.activeLeagueId)?.id ?? 'all');
-  const ids = [...teams.values()].filter((t) => country === 'all' || t.country === country).map((t) => t.id);
+  // Власні команди видно разом з «усіма» або в окремій групі.
+  const ids = [...teams.values(), ...statsOwnTeams(state)]
+    .filter((t) => country === 'all' || (t.country ?? 'own') === country)
+    .map((t) => t.id);
   const stats = computeTeamStats(state, ids, filter);
   const rows = [...stats].map(([id, s]) => ({ team: getTeam(id), league: leagueOf(id), strength: strengthOf(state, id), stats: s }));
 
@@ -81,10 +85,37 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
               {c.name}
             </option>
           ))}
+          {statsOwnTeams(state).length > 0 && <option value="own">Власні команди</option>}
+        </select>
+        <select
+          className="field col-span-2 w-full"
+          aria-label="Змагання"
+          value={filter.tournament ?? 'all'}
+          onChange={(e) => setFilter({ ...filter, tournament: e.target.value })}
+        >
+          <option value="all">Усі змагання</option>
+          <optgroup label="Країни">
+            {COUNTRIES.map((c) => (
+              <option key={c.id} value={c.leagueId}>
+                {c.name}: ліга й кубки
+              </option>
+            ))}
+          </optgroup>
+          {state.customs.some((c) => c.includeInStats) && (
+            <optgroup label="Конструктор">
+              {state.customs
+                .filter((c) => c.includeInStats)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </optgroup>
+          )}
         </select>
         <select
           className="field w-full"
-          aria-label="Турнір"
+          aria-label="Тип турніру"
           value={filter.competition}
           onChange={(e) => setFilter({ ...filter, competition: e.target.value as StatsFilter['competition'] })}
         >
@@ -140,7 +171,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
         <table className="w-full text-xs tabular-nums sm:text-sm">
           <thead className="text-slate-400">
             <tr>
-              <th className="pl-2 text-left font-medium">
+              <th className="sticky left-0 z-[1] bg-slate-900 pl-2 text-left font-medium">
                 <button type="button" className="min-h-10 font-medium" onClick={() => sortBy('name')}>
                   Команда
                 </button>
@@ -157,7 +188,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
           <tbody>
             {rows.map(({ team, league, strength, stats: s }) => (
               <tr key={team.id} onClick={() => onTeam(team.id)} className="cursor-pointer border-t border-slate-800/80 hover:bg-slate-800/60">
-                <td className="py-1 pl-2">
+                <td className="sticky left-0 z-[1] bg-slate-900 py-1 pr-1 pl-2">
                   <button type="button" className="flex items-center gap-1.5 text-left">
                     <TeamCrest team={team} size={22} />
                     <span>

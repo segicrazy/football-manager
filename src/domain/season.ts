@@ -1,7 +1,7 @@
 // Підсумки сезону: чемпіон, Суперкубок, зіграні матчі, запис в архів.
 import { nameOf } from '../data';
 import { countryOf } from '../data/countries';
-import { cupWinner, emptyTie, winnerOf } from './cup';
+import { cupRunnerUp, cupWinner, emptyTie, finalRound, winnerOf } from './cup';
 import { computeStandings, type StandingRow } from './standings';
 import type { Cup, GameRecord, League, Match, Season, SeasonSummary, Tie } from './types';
 
@@ -30,6 +30,8 @@ export const mainCup = (season: Season): Cup => season.cups[countryOf(season.lea
 
 /** Матч Суперкубка з урахуванням збереженого рахунку (лише якщо учасники ті самі). */
 export function superCupTie(season: Season, table: StandingRow[]): Tie | null {
+  // Суперкубок чотирьох — це окрема сітка серед кубків сезону.
+  if (countryOf(season.leagueId).superCup.format === 'four') return null;
   const pair = season.superPair ?? season.superAuto ?? superCupPair(table, cupWinner(mainCup(season)));
   if (!pair) return null;
   const [homeId, awayId] = pair;
@@ -41,7 +43,7 @@ export const seasonTable = (league: League, season: Season): StandingRow[] =>
   computeStandings(league.teamIds, season.matches, nameOf, league.tiebreak);
 
 /** Зіграні матчі кубка; двоматчеве протистояння дає два записи. */
-export function cupGames(cup: Cup, cupName: string): GameRecord[] {
+export function cupGames(cup: Cup, cupName: string, competition: 'cup' | 'supercup' = 'cup'): GameRecord[] {
   const games: GameRecord[] = [];
   cup.rounds.forEach((ties, round) =>
     ties.forEach((t) => {
@@ -49,7 +51,7 @@ export function cupGames(cup: Cup, cupName: string): GameRecord[] {
       if (homeId === null || awayId === null) return;
       const stage = `${cupName} · ${cup.names[round]}`;
       const add = (home: string, away: string, h: number, a: number, pens: [number | null, number | null]) =>
-        games.push({ competition: 'cup', round, stage, homeId: home, awayId: away, homeGoals: h, awayGoals: a, homePens: pens[0], awayPens: pens[1] });
+        games.push({ competition, round, stage, homeId: home, awayId: away, homeGoals: h, awayGoals: a, homePens: pens[0], awayPens: pens[1] });
       const second = t.legs === 2 && t.homeGoals2 != null && t.awayGoals2 != null;
       if (t.homeGoals !== null && t.awayGoals !== null) {
         add(homeId, awayId, t.homeGoals, t.awayGoals, t.legs === 2 ? [null, null] : [t.homePens, t.awayPens]);
@@ -71,7 +73,9 @@ export function seasonGames(league: League, season: Season): GameRecord[] {
   };
 
   [...season.matches].sort((a, b) => a.round - b.round).forEach((m) => add('league', m.round, m));
-  countryOf(season.leagueId).cups.forEach((def) => games.push(...cupGames(season.cups[def.id], def.tab)));
+  const { cups, superCup } = countryOf(season.leagueId);
+  cups.forEach((def) => games.push(...cupGames(season.cups[def.id], def.tab)));
+  if (superCup.format === 'four') games.push(...cupGames(season.cups[superCup.id], 'Суперкубок', 'supercup'));
   const superTie = superCupTie(season, seasonTable(league, season));
   if (superTie) add('supercup', 0, superTie, [superTie.homePens, superTie.awayPens]);
   return games;
@@ -83,15 +87,17 @@ export function summarizeSeason(league: League, season: Season): SeasonSummary |
   if (games.length === 0) return null;
 
   const table = seasonTable(league, season);
-  const tie = superCupTie(season, table);
+  const { cups: [, ...others], superCup } = countryOf(season.leagueId);
+  const four = superCup.format === 'four' ? season.cups[superCup.id] : null;
+  const tie = four ? four.rounds[finalRound(four)][0] : superCupTie(season, table);
   const superWinner = tie && winnerOf(tie);
-  const [, ...others] = countryOf(season.leagueId).cups;
   return {
     leagueId: season.leagueId,
     startYear: season.startYear,
     leagueComplete: isLeagueComplete(league, season),
     championId: table.some((r) => r.played > 0) ? table[0].teamId : null,
     cupWinnerId: cupWinner(mainCup(season)),
+    cupFinalistId: cupRunnerUp(mainCup(season)),
     ...(others.length > 0 && {
       otherCups: Object.fromEntries(others.map((def) => [def.id, cupWinner(season.cups[def.id])])),
     }),

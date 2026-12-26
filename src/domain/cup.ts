@@ -85,6 +85,22 @@ export function winnerOf(t: Tie): string | null {
 
 export const cupWinner = (cup: Cup) => winnerOf(cup.rounds[finalRound(cup)][0]);
 
+/** Переможений у фіналі; null, доки фінал не зіграний. */
+export function cupRunnerUp(cup: Cup): string | null {
+  const final = cup.rounds[finalRound(cup)][0];
+  const winner = winnerOf(final);
+  return winner && (winner === final.homeId ? final.awayId : final.homeId);
+}
+
+/** Кількість матчів у парах раунду можна змінити, доки ні в ньому, ні далі немає рахунків. */
+export const canSetLegs = (cup: Cup, round: number) => !cup.rounds.slice(round).some((ties) => ties.some(hasScore));
+
+export function setLegs(cup: Cup, round: number, legs: 1 | 2): Cup {
+  if (!canSetLegs(cup, round)) return cup;
+  const ties = cup.rounds[round].map((t) => emptyTie(t.homeId, t.awayId, legs));
+  return { ...cup, rounds: cup.rounds.map((old, r) => (r === round ? ties : old)) };
+}
+
 const isId = (id: string | null): id is string => id !== null;
 
 /** Хто може грати в раунді: переможці попереднього та нові учасники. */
