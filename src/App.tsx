@@ -16,6 +16,7 @@ import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
 import { Settings } from './features/settings/Settings';
 import { StatsScreen, type StatsSelection } from './features/stats/StatsScreen';
+import type { Loaded } from './state/save';
 import { activeCustom, customRounds, strengthOf, totalRounds } from './state/reducer';
 import { useGame } from './state/useGame';
 
@@ -30,8 +31,8 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
   { id: 'history', icon: '📜', label: 'Історія' },
 ];
 
-export default function App() {
-  const { state, season, dispatch, saveFailed } = useGame();
+export default function App({ loaded }: { loaded: Loaded }) {
+  const { state, season, dispatch, saveFailed } = useGame(loaded);
   const [tab, setTab] = useState<Tab>('home');
   const [cupView, setCupView] = useState<CupView>('');
   const [home, setHome] = useState<HomeSelection>({ mode: 'real', category: 'clubs' });
@@ -269,7 +270,7 @@ export default function App() {
         />
       )}
 
-      {settingsOpen && <Settings state={state} dispatch={dispatch} ask={ask} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <Settings indexed={loaded.indexed} state={state} dispatch={dispatch} ask={ask} onClose={() => setSettingsOpen(false)} />}
 
       {question && (
         <Modal title="Підтвердження" onClose={() => setQuestion(null)}>

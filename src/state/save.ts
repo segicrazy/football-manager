@@ -1,10 +1,11 @@
-// Єдине місце, що знає формат сейву та де він лежить (зараз localStorage; IndexedDB — за потреби).
+// Єдине місце, що знає формат сейву та де він лежить (IndexedDB).
 import { leagues, registerCustomTeams, teams } from '../data';
 import { countryOf } from '../data/countries';
 import { MAX_TEAMS, MIN_TEAMS } from '../domain/custom';
 import { scheduleId } from '../domain/schedule';
 import type { CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { customTeamsOf, initialState } from './reducer';
+import { idbStore, localStore, type Store } from './storage';
 
 const APP = 'football-manager';
 /** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. */
@@ -265,43 +266,73 @@ export function deserialize(text: string): GameState {
   return state as unknown as GameState;
 }
 
-/** Відкладає копію старого чи зіпсованого сейву, щоб автозбереження його не затерло. */
-function backup(suffix: string, text: string) {
-  try {
-    localStorage.setItem(`${STORAGE_KEY}:${suffix}`, text);
-  } catch {
-    /* сховище недоступне або переповнене */
-  }
+/** Позначка в localStorage: сейв уже живе в IndexedDB. */
+const MOVED_KEY = `${APP}:in-indexeddb`;
+
+export interface Stores {
+  main: Store;
+  /** Сюди писали попередні версії застосунку; лишається, якщо IndexedDB недоступна. */
+  legacy: Store;
 }
 
-export function loadState(): GameState {
+const browserStores: Stores = { main: idbStore, legacy: localStore };
+
+export interface Loaded {
+  state: GameState;
+  /** false — IndexedDB недоступна, прогрес пишеться в localStorage. */
+  indexed: boolean;
+}
+
+/** Помилки localStorage (вимкнений, переповнений) не повинні зупиняти гру. */
+const quietly = <T>(promise: Promise<T>) => promise.catch(() => null);
+
+/**
+ * Читає сейв з IndexedDB, а якщо там ще порожньо — зі старого місця в localStorage.
+ * Кидає Error, коли сейв уже переїхав, але базу не вдається відкрити: інакше стара копія
+ * видавалася б за поточний прогрес.
+ */
+export async function loadState(stores: Stores = browserStores): Promise<Loaded> {
+  let indexed = true;
   let text: string | null = null;
   try {
-    text = localStorage.getItem(STORAGE_KEY);
-    if (text) {
-      const state = deserialize(text);
-      registerCustomTeams(customTeamsOf(state));
-      const { version } = JSON.parse(text);
-      if (version !== VERSION) backup(`v${version}-backup`, text);
-      return state;
-    }
+    text = await stores.main.get(STORAGE_KEY);
+  } catch (error) {
+    if (await quietly(stores.legacy.get(MOVED_KEY))) throw error;
+    console.error('IndexedDB недоступна', error);
+    indexed = false;
+  }
+  text ??= await quietly(stores.legacy.get(STORAGE_KEY));
+  if (!text) return { state: initialState(), indexed };
+
+  const target = indexed ? stores.main : stores.legacy;
+  try {
+    const state = deserialize(text);
+    registerCustomTeams(customTeamsOf(state));
+    const { version } = JSON.parse(text);
+    if (version !== VERSION) await quietly(target.set(`${STORAGE_KEY}:v${version}-backup`, text));
+    return { state, indexed };
   } catch (error) {
     console.error('Не вдалося прочитати сейв', error);
-    if (text) backup('broken', text);
+    // Копія зіпсованого сейву, щоб автозбереження його не затерло.
+    await quietly(target.set(`${STORAGE_KEY}:broken`, text));
+    return { state: initialState(), indexed };
   }
-  return initialState();
 }
 
-export function storeState(state: GameState): boolean {
+export async function storeState(state: GameState, indexed: boolean, stores: Stores = browserStores): Promise<boolean> {
   try {
-    // Без відступів: архів із матчами росте, а місце в localStorage обмежене.
-    localStorage.setItem(STORAGE_KEY, serialize(state, 0));
-    return true;
+    // Без відступів: архів із матчами росте.
+    await (indexed ? stores.main : stores.legacy).set(STORAGE_KEY, serialize(state, 0));
   } catch (error) {
     console.error('Не вдалося зберегти', error);
     return false;
   }
+  if (indexed) await quietly(stores.legacy.set(MOVED_KEY, '1'));
+  return true;
 }
+
+/** Розмір сейву в байтах. */
+export const saveSize = (state: GameState) => new Blob([serialize(state, 0)]).size;
 
 export function downloadSave(state: GameState): void {
   const url = URL.createObjectURL(new Blob([serialize(state)], { type: 'application/json' }));
