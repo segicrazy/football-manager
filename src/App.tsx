@@ -25,6 +25,8 @@ import { CareerScreen } from './features/career/CareerScreen';
 import { Celebration } from './components/Celebration';
 import { records, type RecordEntry } from './domain/records';
 import { shareImage } from './share';
+import { EventIcon } from './components/EventIcon';
+import { TournamentMenu } from './components/TournamentMenu';
 import { SearchModal } from './features/search/SearchModal';
 import { trophies } from './domain/review';
 import { SeasonEnd } from './features/league/SeasonEnd';
@@ -105,7 +107,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
 
   const go = (next: Tab) => {
     setTab(next);
-    window.scrollTo({ top: 0 });
+    document.getElementById('scroller')?.scrollTo({ top: 0 });
   };
 
   const openCustom = (t: CustomTournament) => {
@@ -229,10 +231,31 @@ export default function App({ loaded }: { loaded: Loaded }) {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
+    <>
+      <div id="scroller" className="fixed inset-0 overflow-x-hidden overflow-y-auto overscroll-contain">
+      <div className="mx-auto max-w-6xl px-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6">
       <header className="sticky top-0 z-10 -mx-3 flex items-center justify-between gap-3 border-b border-slate-800/60 bg-slate-950/85 px-3 pt-[calc(0.375rem+env(safe-area-inset-top))] pb-1.5 backdrop-blur-md">
         <div className="min-w-0">
-          <h1 className="truncate text-sm leading-tight font-extrabold sm:text-base">{title}</h1>
+          <h1 className="flex min-w-0 items-center gap-1.5 text-sm leading-tight font-extrabold sm:text-base">
+            {tab === 'event' && <EventIcon id={eventId} icon={eventDef(eventId).icon} size={22} />}
+            {matchTab || tab === 'cup' || tab === 'event' ? (
+              <TournamentMenu
+                title={title}
+                favorites={state.favorites}
+                current={tab === 'event' ? eventId : custom ? null : league.id}
+                onLeague={(leagueId) => {
+                  dispatch({ type: 'openCountry', leagueId });
+                  go(tab === 'event' ? 'matches' : tab);
+                }}
+                onEvent={(id) => {
+                  setEventId(id);
+                  go('event');
+                }}
+              />
+            ) : (
+              <span className="truncate">{title}</span>
+            )}
+          </h1>
           {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
         </div>
 
@@ -428,13 +451,20 @@ export default function App({ loaded }: { loaded: Loaded }) {
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
         {tab === 'event' && <EventScreen eventId={eventId} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>
+      </div>
+      </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-6 border-t border-slate-800 bg-slate-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-6 border-t border-slate-800 bg-slate-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
         {TABS.map(({ id, icon, label }) => (
           <button
             key={id}
             type="button"
-            onClick={() => go(id)}
+            onClick={() => {
+              // Вхід із панелі завжди показує всі команди та всі країни.
+              if (id === 'stats') setStats((s) => ({ ...s, view: 'teams' }));
+              if (id === 'home') setHome((h) => ({ ...h, filter: undefined }));
+              go(id);
+            }}
             aria-current={navTab === id ? 'page' : undefined}
             className={`flex h-16 min-w-0 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${navTab === id ? 'text-emerald-400' : 'text-slate-400'}`}
           >
@@ -505,6 +535,6 @@ export default function App({ loaded }: { loaded: Loaded }) {
           </div>
         </Modal>
       )}
-    </div>
+    </>
   );
 }

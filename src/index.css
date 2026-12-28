@@ -18,8 +18,19 @@
   :root {
     color-scheme: dark;
   }
+  /* Документ стоїть на місці: інакше iPhone відтягує й масштабує всю сторінку разом із нижньою панеллю. */
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  html {
+    touch-action: pan-x pan-y;
+  }
   body {
-    @apply min-h-dvh bg-slate-950 text-slate-100 antialiased;
+    @apply bg-slate-950 text-slate-100 antialiased;
   }
   button {
     @apply cursor-pointer touch-manipulation;

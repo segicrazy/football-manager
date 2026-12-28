@@ -8,6 +8,7 @@ import { leagueWeek, weekDates, WEEKS } from '../../domain/calendar';
 import { eventStatus } from '../../domain/status';
 import { seasonLabel } from '../../domain/season';
 import type { GameState, Match } from '../../domain/types';
+import { EventIcon } from '../../components/EventIcon';
 import { StatusDot } from '../../components/StatusDot';
 import { eventOf } from '../../state/events';
 import { calendarWeek, clubYear, totalRounds, type Action } from '../../state/reducer';
@@ -67,7 +68,7 @@ export function CalendarScreen({ state, dispatch, ask, onEvent, onLeague }: Prop
       <section className="grid grid-cols-3 gap-2" aria-label="Єврокубки">
         {EVENTS.filter((e) => e.kind === 'euro').map((def) => (
           <button key={def.id} type="button" className="card flex min-w-0 flex-col items-center gap-0.5 px-1 py-2" onClick={() => onEvent(def.id)}>
-            <span className="text-lg">{def.icon}</span>
+            <EventIcon id={def.id} icon={def.icon} size={28} />
             <span className="max-w-full">
               <StatusDot status={eventStatus(def, eventOf(state, def.id))} />
             </span>

@@ -51,7 +51,7 @@ export function TeamCrest({ team, size = 32 }: { team: Team; size?: number }) {
     );
   }
   if (team.logo && !missing) {
-    return <img src={`${import.meta.env.BASE_URL}${team.logo}`} alt="" width={size} height={size} onError={() => setMissing(true)} className="shrink-0 object-contain" style={{ width: size, height: size }} />;
+    return <img loading="lazy" src={`${import.meta.env.BASE_URL}${team.logo}`} alt="" width={size} height={size} onError={() => setMissing(true)} className="shrink-0 object-contain" style={{ width: size, height: size }} />;
   }
   const [primary, secondary] = team.colors;
   const { shape, pattern } = team.crest ?? defaultCrest(team.id);

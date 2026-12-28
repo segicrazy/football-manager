@@ -1,3 +1,4 @@
+import { EventIcon } from '../../components/EventIcon';
 import { Modal } from '../../components/Modal';
 import { TeamCrest } from '../../components/TeamCrest';
 import { shareImage } from '../../share';
@@ -47,7 +48,7 @@ export function SeasonReviewModal({ state, year, onClose }: { state: GameState; 
       <ul className="space-y-1.5">
         {review.euro.map((e) => (
           <li key={e.id} className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-slate-800 p-3">
-            <span className="text-2xl">{e.icon}</span>
+            <EventIcon id={e.id} icon={e.icon} size={32} />
             <span className="min-w-0 flex-1">
               <span className="block text-xs text-slate-400">{e.name}</span>
               {e.winner ? <Club id={e.winner} /> : <span className="text-sm text-slate-500">ще не визначено</span>}

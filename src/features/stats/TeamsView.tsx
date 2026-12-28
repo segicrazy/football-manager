@@ -60,7 +60,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
 
   const [lower, setLower] = useState(false);
   const [onlyPlayed, setOnlyPlayed] = useState(false);
-  const [country, setCountry] = useState(() => COUNTRIES.find((c) => c.leagueId === state.activeLeagueId)?.id ?? 'all');
+  const [country, setCountry] = useState('all');
   // Власні команди видно разом з «усіма» або в окремій групі.
   // Збірні — окремо від клубів: «Усі країни» лишаються клубними.
   const list =

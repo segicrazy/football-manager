@@ -10,6 +10,7 @@ import { getLeague } from '../../data';
 import { editionLabel, eventWinner, type EventDef } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
 import { countryStatus, cupStatus, eventStatus, leagueStatus, superCupStatus, type Status } from '../../domain/status';
+import { EventIcon } from '../../components/EventIcon';
 import { StatusDot } from '../../components/StatusDot';
 import type { Category, CustomTournament, GameState } from '../../domain/types';
 import { eventOf } from '../../state/events';
@@ -154,7 +155,7 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
               const status = eventStatus(def, event);
               return (
                 <button key={def.id} type="button" aria-label={`${def.name} ${editionLabel(def, event.edition)}`} className="card flex min-w-0 flex-col items-center gap-0.5 px-1 py-2 text-center active:scale-[0.97]" onClick={() => onEvent(def.id)}>
-                  <span className="text-xl leading-none">{def.icon}</span>
+                  <EventIcon id={def.id} icon={def.icon} size={36} />
                   <span className="text-sm font-bold">{EURO_SHORT[def.id]}</span>
                   <span className="max-w-full">
                     <StatusDot status={status} />

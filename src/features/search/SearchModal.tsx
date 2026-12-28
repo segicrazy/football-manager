@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EventIcon } from '../../components/EventIcon';
 import { Modal } from '../../components/Modal';
 import { TeamCrest } from '../../components/TeamCrest';
 import { clubs, getTeam, leagues, nations } from '../../data';
@@ -47,7 +48,9 @@ export function SearchModal({ onTeam, onLeague, onEvent, onClose }: Props) {
           {events.map((e) => (
             <li key={e.id}>
               <button type="button" className={row} onClick={() => onEvent(e.id)}>
-                <span className="w-6 text-center text-xl">{e.icon}</span>
+                <span className="grid w-6 place-items-center">
+                  <EventIcon id={e.id} icon={e.icon} size={24} />
+                </span>
                 <span className="font-semibold">{e.name}</span>
               </button>
             </li>

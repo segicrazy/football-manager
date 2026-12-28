@@ -10,8 +10,8 @@ export async function cacheTeamImages(): Promise<void> {
   if (!('caches' in window) || !navigator.onLine) return;
   const cache = await caches.open(CACHE);
   const ready = new Set((await cache.keys()).map((r) => r.url));
-  const queue = [...teams.values()]
-    .flatMap((t) => t.logo ?? t.flag ?? [])
+  const emblems = ['ucl', 'uel', 'uecl'].map((id) => `logos/${id}.webp`);
+  const queue = [...emblems, ...[...teams.values()].flatMap((t) => t.logo ?? t.flag ?? [])]
     .map((path) => new URL(path, document.baseURI).href)
     .filter((url) => !ready.has(url));
   const worker = async () => {

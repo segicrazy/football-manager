@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { StandingsTable } from '../../components/StandingsTable';
+import { EventIcon } from '../../components/EventIcon';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getLeague, getTeam } from '../../data';
 import { countryOf } from '../../data/countries';
@@ -82,7 +83,7 @@ export function HistoryScreen({ state }: { state: GameState }) {
         return (
           <li key={`${e.eventId}-${e.edition}-${i}`} className="card space-y-3 p-3">
             <h2 className="font-bold">
-              {def.icon} {def.name} {editionLabel(def, e.edition)}
+              <EventIcon id={def.id} icon={def.icon} size={22} /> {def.name} {editionLabel(def, e.edition)}
             </h2>
             <div className="grid grid-cols-2 gap-2">
               <Winner title="Переможець" teamId={e.winnerId} />
