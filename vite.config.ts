@@ -30,8 +30,16 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Емблеми (png/svg/webp), які з'являться в public/, теж кешуються для офлайну.
         globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}'],
+        // Логотипи й прапори докачує src/state/images.ts у кеш з такою ж назвою.
+        globIgnores: ['logos/**', 'flags/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/(logos|flags)\/[\w-]+\.webp$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'team-images' },
+          },
+        ],
       },
     }),
   ],

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { cacheTeamImages } from './state/images';
 import { loadState } from './state/save';
 
 const root = createRoot(document.getElementById('root')!);
@@ -28,3 +29,5 @@ loadState().then(
     );
   },
 );
+
+window.addEventListener('load', () => void cacheTeamImages().catch(() => {}));
