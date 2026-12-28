@@ -293,8 +293,10 @@ function reduceLeague<T extends LeagueData>(
       const form = formEdges(data.matches);
       return update((m) => {
         if (!ids.has(m.id)) return m;
-        const [homeGoals, awayGoals] = randomScore(m.homeId, m.awayId, false, (form.get(m.homeId) ?? 0) - (form.get(m.awayId) ?? 0));
-        return { ...m, homeGoals, awayGoals };
+        const [home, away] = randomScore(m.homeId, m.awayId, false, (form.get(m.homeId) ?? 0) - (form.get(m.awayId) ?? 0));
+        // Наполовину введений рахунок дописуємо, а введену половину лишаємо.
+        const half = (m.homeGoals === null) !== (m.awayGoals === null);
+        return { ...m, homeGoals: half ? (m.homeGoals ?? home) : home, awayGoals: half ? (m.awayGoals ?? away) : away };
       });
     }
 
@@ -413,7 +415,7 @@ function playCountryWeek(state: GameState, leagueId: string, week: number, year:
   // Другий прохід потрібен двоетапним лігам: після першого етапу з'являються нові тури.
   for (let pass = 0; pass < 2; pass++) {
     const total = totalRounds(season());
-    const due = season().matches.filter((m) => m.homeGoals === null && m.awayGoals === null && leagueWeek(m.round, total) <= week);
+    const due = season().matches.filter((m) => (m.homeGoals === null || m.awayGoals === null) && leagueWeek(m.round, total) <= week);
     if (due.length) act({ type: 'autoScore', ids: due.map((m) => m.id) });
   }
   for (const [cupId, cup] of Object.entries(season().cups)) {
@@ -456,7 +458,7 @@ function playEuroWeek(state: GameState, week: number, year: number): GameState {
     if (!event(id).stages.l) run(id, { type: 'draw', stage: 'l' });
     const league = event(id).stages.l;
     if (league?.kind === 'groups') {
-      const ids = league.matches.filter((m) => m.homeGoals === null && (EURO_MATCHDAYS[m.round - 1] ?? WEEKS) <= week).map((m) => m.id);
+      const ids = league.matches.filter((m) => (m.homeGoals === null || m.awayGoals === null) && (EURO_MATCHDAYS[m.round - 1] ?? WEEKS) <= week).map((m) => m.id);
       if (ids.length) run(id, { type: 'autoScore', stage: 'l', ids });
     }
     if (week < EURO_KNOCKOUT[0]) continue;

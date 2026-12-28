@@ -24,8 +24,8 @@ function RecordBook({ state }: { state: GameState }) {
   const first = firstChampions(state.history);
   if (!list.length && !first.length) return null;
   return (
-    <details className="card mx-auto mb-3 max-w-2xl p-3" open>
-      <summary className="cursor-pointer font-bold">📖 Книга рекордів</summary>
+    <details className="card mx-auto mb-3 max-w-2xl p-3">
+      <summary className="min-h-11 cursor-pointer content-center font-bold">📖 Книга рекордів</summary>
       <ul className="mt-2 grid gap-2 sm:grid-cols-2">
         {list.map((r) => (
           <li key={r.id} className="flex items-center gap-3 rounded-xl bg-slate-800/60 p-2">

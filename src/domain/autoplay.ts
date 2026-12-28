@@ -22,11 +22,18 @@ function completeTie(cup: Cup, round: number, slot: number, randomScore: RandomS
   const tie = cup.rounds[round][slot];
   if (!tie.homeId || !tie.awayId) return cup;
   if (!cups.hasScore(tie)) return autoScoreTie(cup, round, slot, randomScore);
-  if (tie.legs === 2 && tie.homeGoals2 == null && tie.awayGoals2 == null) {
-    const [awayGoals2, homeGoals2] = randomScore(tie.awayId, tie.homeId);
-    return cups.setScore(cup, round, slot, { homeGoals2, awayGoals2 });
+  const patch: Partial<Tie> = {};
+  if (tie.homeGoals === null || tie.awayGoals === null) {
+    const [home, away] = randomScore(tie.homeId, tie.awayId);
+    patch.homeGoals = tie.homeGoals ?? home;
+    patch.awayGoals = tie.awayGoals ?? away;
   }
-  return cup;
+  if (tie.legs === 2 && (tie.homeGoals2 == null || tie.awayGoals2 == null)) {
+    const [away, home] = randomScore(tie.awayId, tie.homeId);
+    patch.homeGoals2 = tie.homeGoals2 ?? home;
+    patch.awayGoals2 = tie.awayGoals2 ?? away;
+  }
+  return Object.keys(patch).length ? cups.setScore(cup, round, slot, patch) : cup;
 }
 
 export function autoPensTie(cup: Cup, round: number, slot: number): Cup {

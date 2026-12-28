@@ -15,11 +15,10 @@ import {
   stageRounds,
   syncThirdPlace,
   type DrawContext,
-  type EventDef,
-} from '../domain/event';
+  type EventDef, dependentStages } from '../domain/event';
 import { allocate, type CupId } from '../domain/access';
 import { addEvent } from '../domain/countryRanking';
-import { winnerOf } from '../domain/cup';
+import { winnerOf, emptyTie } from '../domain/cup';
 import { euroPoints, fifaPoints, syncFifa, uefaTotals } from '../domain/ratings';
 import type { EuroEntries, EventState, GameState, GroupsStage, Stage } from '../domain/types';
 import { getTeam } from '../data';
@@ -35,6 +34,8 @@ export type EventOp =
   | { type: 'autoScore'; stage: string; ids: string[] }
   | { type: 'clearRound'; stage: string; round: number }
   | { type: 'autoStage'; stage: string }
+  /** Стерти результати етапу, лишивши жереб; пізніші етапи скасовуються. */
+  | { type: 'clearStage'; stage: string }
   /** Будь-яка кубкова дія над етапом плей-оф. */
   | { type: 'cup'; stage: string; action: Extract<Action, { cupId: string }> }
   | { type: 'autoQualifying' }
@@ -114,9 +115,9 @@ function autoGroups(stage: GroupsStage, randomScore: RandomScore, include: (id: 
   return {
     ...stage,
     matches: stage.matches.map((m) => {
-      if (m.homeGoals !== null || m.awayGoals !== null || !include(m.id, m.round)) return m;
-      const [homeGoals, awayGoals] = randomScore(m.homeId, m.awayId);
-      return { ...m, homeGoals, awayGoals };
+      if ((m.homeGoals !== null && m.awayGoals !== null) || !include(m.id, m.round)) return m;
+      const [home, away] = randomScore(m.homeId, m.awayId);
+      return { ...m, homeGoals: m.homeGoals ?? home, awayGoals: m.awayGoals ?? away };
     }),
   };
 }
@@ -224,6 +225,23 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
   switch (op.type) {
     case 'draw':
       return draw(state, op.stage);
+
+    case 'clearStage': {
+      const stage = current.stages[op.stage];
+      if (!stage) return state;
+      const later = dependentStages(def, op.stage);
+      const cleared = dropDependants(state, id, [op.stage, ...later]);
+      const events = eventOf(cleared, id);
+      const stages = Object.fromEntries(Object.entries(events.stages).filter(([key]) => !later.includes(key)));
+      const wiped: Stage =
+        stage.kind === 'groups'
+          ? { ...stage, round: 1, matches: stage.matches.map((m) => ({ ...m, homeGoals: null, awayGoals: null })) }
+          : {
+              kind: 'cup',
+              cup: { ...stage.cup, rounds: stage.cup.rounds.map((ties, r) => ties.map((t) => (r === 0 ? emptyTie(t.homeId, t.awayId, t.legs) : emptyTie(null, null, t.legs)))) },
+            };
+      return commit(cleared, { ...events, stages: { ...stages, [op.stage]: wiped } });
+    }
 
     case 'undraw':
       return current.stages[op.stage] ? commit(dropDependants(state, id, [op.stage]), removeStage(def, current, op.stage)) : state;

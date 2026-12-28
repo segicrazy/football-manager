@@ -31,7 +31,7 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
   const shown = stage.groups.map((ids, i) => ({ ids: new Set(ids), i })).filter(({ i }) => group < 0 || group === i);
   const roundMatches = stage.matches.filter((m) => m.round === round);
   const inRound = shown.map(({ ids, i }) => ({ i, matches: roundMatches.filter((m) => ids.has(m.homeId)) }));
-  const unscored = roundMatches.filter((m) => m.homeGoals === null && m.awayGoals === null);
+  const unscored = roundMatches.filter((m) => m.homeGoals === null || m.awayGoals === null);
   const featured = featuredMatch(roundMatches, (id) => getTeam(id).strength);
   const go = (value: number) => run({ type: 'setRound', stage: def.id, round: value });
 

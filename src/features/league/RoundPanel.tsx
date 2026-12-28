@@ -24,7 +24,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
   const busy = new Set(matches.flatMap((m) => [m.homeId, m.awayId]));
   const free = teamIds.filter((id) => !busy.has(id));
   // Наполовину введений рахунок — теж ручна робота, його не перезаписуємо.
-  const unscored = matches.filter((m) => m.homeGoals === null && m.awayGoals === null);
+  const unscored = matches.filter((m) => m.homeGoals === null || m.awayGoals === null);
   const featured = featuredMatch(matches, strength);
   const visible = matches;
   const names = free.slice(0, 12).map((id) => getTeam(id).name).join(', ') + (free.length > 12 ? ` та ще ${free.length - 12}` : '');

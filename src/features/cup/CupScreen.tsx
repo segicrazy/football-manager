@@ -73,15 +73,18 @@ interface BracketProps {
   legsChoice?: boolean;
   /** Етап турніру збірних чи єврокубка: сітку задає регламент, тож пари не перетягують. */
   stage?: { locked: boolean };
+  /** Відкрити одразу фінал. */
+  startAtFinal?: boolean;
   dispatch: (action: Extract<Action, { cupId: string }>) => void;
   ask: Ask;
 }
 
-export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: BracketProps) {
+export function Bracket({ cup, cupId, name, legsChoice, stage, startAtFinal, dispatch, ask }: BracketProps) {
   const fixed = stage !== undefined && !cup.redraw;
   const readOnly = stage?.locked ?? false;
   // Відкриваємо перший раунд, де ще не всі переможці відомі.
   const [round, setRound] = useState(() => {
+    if (startAtFinal) return cup.rounds.length - 1;
     const open = cup.rounds.findIndex((ties) => ties.some((t) => !winnerOf(t)));
     return open < 0 ? cup.rounds.length - 1 : open;
   });

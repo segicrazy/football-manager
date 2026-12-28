@@ -21,7 +21,6 @@ import type { GameState } from '../../domain/types';
 import { clubsElsewhere, eventOf, isLockedByOthers, seedRating, waitingFor, type EventOp } from '../../state/events';
 import type { Action } from '../../state/reducer';
 import { Bracket } from '../cup/CupScreen';
-import { winnerOf } from '../../domain/cup';
 import { allocate } from '../../domain/access';
 import { EuroSetup } from './EuroSetup';
 import { GroupsView } from './GroupsView';
@@ -35,6 +34,8 @@ interface Props {
 }
 
 const ENTRIES = 'entries';
+/** Вкладка фіналу: вирішальний матч і гра за третє місце. */
+const FINAL = 'final';
 
 /** Турнір збірних або єврокубок: етапи від відбору до фіналу. */
 export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
@@ -59,8 +60,8 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   const sizes = event.entries && entrySizes(def, event.entries);
   const ready = !sizes || (event.entries!.main.length === sizes.main && event.entries!.qualifying.length === sizes.qualifying);
   const next = stages.find((s) => !isStageDone(event.stages[s.id]) && !s.thirdPlaceOf) ?? stages.find((s) => s.id === def.finalStage)!;
-  const currentId = selected ?? (isEuro && !started ? ENTRIES : next.id);
-  const current = stages.find((s) => s.id === currentId);
+  const currentId = selected ?? (isEuro && !started ? ENTRIES : next.id === 'third' ? FINAL : next.id);
+  const current = stages.find((s) => s.id === (currentId === FINAL ? def.finalStage : currentId));
   // Дія всередині етапу лишає на ньому, навіть якщо введено останній рахунок.
   const run = (op: EventOp) => {
     dispatch({ type: 'event', id: eventId, op });
@@ -73,22 +74,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   const allDone = stages.every((s) => isStageDone(event.stages[s.id]));
 
   const canDraw = (s: StageDef) => canDrawStage(def, event, s) && !waitingFor(state, eventId, s.id);
-  const dot = (s: StageDef) => (isStageDone(event.stages[s.id]) ? '🟢' : event.stages[s.id] ? '🟡' : '⚪');
-
-  const draw = (stageId: string) => {
-    jump({ type: 'draw', stage: stageId });
-    setCeremony(stageId);
-  };
-
-  const undraw = (s: StageDef) => {
-    const later = dependentStages(def, s.id).filter((id) => event.stages[id]);
-    const names = later.map((id) => `«${def.stages.find((x) => x.id === id)!.name}»`).join(', ');
-    ask(`Скасувати жереб «${s.name}»? Його результати буде стерто${names ? `, а разом із ними — ${names}` : ''}. Бали рейтингу за ці матчі повернуться.`, () =>
-      run({ type: 'undraw', stage: s.id }),
-    );
-  };
-
-  const stageView = (s: StageDef) => {
+  const stageView = (s: StageDef, atFinal = false) => {
     const stage = event.stages[s.id];
     if (!stage) {
       const waiting = s.needs
@@ -110,7 +96,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
       );
     }
     const locked = isStageLocked(def, event, s.id) || isLockedByOthers(state, eventId, s.id);
-    const key = `${event.edition}:${s.id}`;
+    const key = `${event.edition}:${s.id}:${atFinal}`;
     return (
       <div className="space-y-3">
         {locked && <p className="text-center text-xs text-slate-400">🔒 Етап завершено: наступний жереб уже проведено. Щоб змінити рахунок, скасуйте його.</p>}
@@ -119,6 +105,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         ) : (
           <Bracket
             key={key}
+            startAtFinal={atFinal}
             cup={stage.cup}
             cupId={s.id}
             name={s.name}
@@ -127,45 +114,54 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
             ask={ask}
           />
         )}
-        {isStageDone(stage) && next.id !== s.id && !isStageDone(event.stages[next.id]) && (
-          <button
-            type="button"
-            className="btn mx-auto flex w-full max-w-md"
-            onClick={() => {
-              setSelected(next.id);
-              window.scrollTo({ top: 0 });
-            }}
-          >
-            Далі: {next.name} ›
-          </button>
-        )}
       </div>
     );
   };
 
-  const finals = stages.filter((s) => s.section === 'finals');
-  const last = event.stages[def.finalStage];
-  const inFinal = last?.kind === 'cup' && last.cup.rounds.slice(0, -1).every((r) => r.every((t) => winnerOf(t)));
-  const inField = finals.some((s) => event.stages[s.id]);
-  const step = winner ? 4 : inFinal ? 3 : inField ? 2 : qualified && ready && (qualifying.length > 0 || !!event.field || !isEuro) ? 1 : ready && isEuro && !started ? 1 : 0;
-
-  const blocked = !next || !!waitingFor(state, eventId, next.id);
+  // Дії з панелі лишають користувача на етапі, щоб результат було видно.
+  const act = (op: EventOp, view: string = currentId) => {
+    dispatch({ type: 'event', id: eventId, op });
+    setSelected(view);
+  };
+  const draw = (stageId: string) => {
+    act({ type: 'draw', stage: stageId }, stageId === 'third' ? FINAL : stageId);
+    setCeremony(stageId);
+  };
+  // Головна дія стосується відкритого етапу, а якщо його зіграно — наступного.
+  const target = current && !isStageDone(event.stages[current.id]) ? current : next;
+  const view = target.id === 'third' || (currentId === FINAL && target.id === def.finalStage) ? FINAL : target.id;
+  const source = waitingFor(state, eventId, target.id);
+  const blocker = target.needs.map((id) => stages.find((s) => s.id === id)).find((s) => s && !isStageDone(event.stages[s.id]));
+  // Коли головна кнопка веде на інший етап, називаємо його, щоб не було сюрпризів.
+  const where = current && target.id !== current.id ? `: ${target.name}` : '';
   const main: { label: string; run: () => void; disabled?: boolean } = winner
     ? {
         label: `★ Новий розіграш ${editionLabel(def, event.edition + def.cycle)}`,
         run: () => ask(`Завершити розіграш ${editionLabel(def, event.edition)} і почати наступний? Підсумок піде в архів.`, () => jump({ type: 'newEdition' })),
       }
-    : !isEuro && !event.field && !qualified
-      ? { label: '⚡ Провести відбір', run: () => jump({ type: 'autoQualifying' }) }
-      : !ready || blocked
-        ? { label: !ready ? 'Оберіть учасників' : '⚡ Симулювати турнір', disabled: !ready, run: () => jump({ type: 'autoAll' }) }
-        : !event.stages[next.id]
-          ? { label: next.id === 'ko' ? '🏆 Сформувати сітку' : '🔀 Провести жереб', disabled: !canDraw(next), run: () => draw(next.id) }
-          : {
-              label: '⚡ Симулювати етап',
-              run: () =>
-                jump(event.stages[next.id].kind === 'cup' ? { type: 'cup', stage: next.id, action: { type: 'cupAutoAll', cupId: next.id } } : { type: 'autoStage', stage: next.id }),
-            };
+    : !ready
+      ? { label: 'Оберіть учасників', disabled: true, run: () => {} }
+      : event.stages[target.id]
+        ? {
+            label: where ? `⚡ Симулювати${where}` : '⚡ Симулювати етап',
+            run: () =>
+              act(event.stages[target.id].kind === 'cup' ? { type: 'cup', stage: target.id, action: { type: 'cupAutoAll', cupId: target.id } } : { type: 'autoStage', stage: target.id }, view),
+          }
+        : source
+          ? { label: '⚡ Дограти те, що перед цим', run: () => act({ type: 'autoAll' }) }
+          : blocker
+            ? { label: `‹ Спершу: ${blocker.name}`, run: () => setSelected(blocker.id) }
+            : {
+                label: where
+                  ? `🔀 Жереб${where}`
+                  : target.section === 'qualifying'
+                    ? '🔀 Провести жереб відбору'
+                    : target.id === 'ko'
+                      ? '🏆 Сформувати сітку'
+                      : '🔀 Провести жереб',
+                disabled: !canDraw(target),
+                run: () => draw(target.id),
+              };
 
   const drawn = ceremony ? event.stages[ceremony] : undefined;
   const balls = !drawn
@@ -177,15 +173,36 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         ).flat()
       : drawn.cup.rounds[0].flatMap((t, i) => [t.homeId, t.awayId].flatMap((teamId) => (teamId ? [{ box: `Пара ${i + 1}`, teamId }] : [])));
 
+  // Вкладки етапів: відбори з кількома зонами — однією вкладкою зі списком усередині.
+  const finalsStages = stages.filter((s) => s.section === 'finals' && !s.thirdPlaceOf);
+  const dot = (list: StageDef[]) => (list.every((s) => isStageDone(event.stages[s.id])) ? 'bg-green-500' : list.some((s) => event.stages[s.id]) ? 'bg-amber-400' : 'bg-slate-600');
+  const tabs: { id: string; label: string; dot: string; active: boolean }[] = [
+    ...(isEuro ? [{ id: ENTRIES, label: 'Учасники', dot: ready ? 'bg-green-500' : 'bg-slate-600', active: currentId === ENTRIES }] : []),
+    ...(qualifying.length > 2
+      ? [{ id: (qualifying.find((s) => !isStageDone(event.stages[s.id])) ?? qualifying[0]).id, label: 'Відбір', dot: dot(qualifying), active: current?.section === 'qualifying' }]
+      : qualifying.map((s) => ({ id: s.id, label: s.name, dot: dot([s]), active: currentId === s.id }))),
+    ...finalsStages.map((s) => ({ id: s.id, label: s.name, dot: dot([s]), active: currentId === s.id })),
+    ...(def.finalStage === 'ko' ? [{ id: FINAL, label: 'Фінал', dot: winner ? 'bg-green-500' : 'bg-slate-600', active: currentId === FINAL }] : []),
+  ];
+
   const fill = () => {
     const apply = () => jump({ type: 'fillByRating' });
     if (started) ask('Взяти учасників за рейтингом? Зіграний відбір буде стерто.', apply);
     else apply();
   };
+  const reset = (s: StageDef) => {
+    const later = dependentStages(def, s.id).filter((id) => event.stages[id]);
+    const names = later.map((id) => `«${def.stages.find((x) => x.id === id)!.name}»`).join(', ');
+    ask(`Скинути етап «${s.name}»?${names ? ` Разом із ним скасуються: ${names}.` : ''}`, [
+      { label: 'Лише результати', run: () => act({ type: 'clearStage', stage: s.id }) },
+      { label: 'Жереб і результати', run: () => act({ type: 'undraw', stage: s.id }) },
+    ]);
+  };
   const extra = [
+    !qualified && !winner && ready && { icon: '⚡', label: 'Увесь відбір', run: () => act({ type: 'autoQualifying' }) },
     !isEuro && !event.field && !qualified && { icon: '🏅', label: 'За рейтингом', run: fill },
-    !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => jump({ type: 'autoAll' }) },
-    current && event.stages[current.id] && !current.thirdPlaceOf && { icon: '↩', label: 'Скасувати жереб', run: () => undraw(current) },
+    !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => act({ type: 'autoAll' }, currentId === ENTRIES ? FINAL : currentId) },
+    current && event.stages[current.id] && !current.thirdPlaceOf && { icon: '↩', label: 'Скинути етап', run: () => reset(current) },
     (started || event.field) && { icon: '↻', label: 'Заново', run: () => ask('Почати турнір заново? Жереб і результати буде стерто.', () => jump({ type: 'reset' })) },
   ].filter((x) => !!x);
 
@@ -194,17 +211,21 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
       <Celebration id={`${eventId}:${event.edition}`} winner={winner} title={`${def.name} ${editionLabel(def, event.edition)}`} />
       {ceremony && balls.length > 0 && <DrawCeremony title={`Жереб · ${def.stages.find((s) => s.id === ceremony)!.name}`} balls={balls} onClose={() => setCeremony(null)} />}
       <div className="mx-auto max-w-md space-y-2">
-        <ol className="flex gap-1" aria-label="Етапи турніру">
-          {['Відбір', 'Жереб', 'Турнір', 'Фінал'].map((label, i) => (
-            <li
-              key={label}
-              aria-current={i === step ? 'step' : undefined}
-              className={`flex-1 border-t-4 pt-1 text-center text-[11px] font-semibold ${i < step ? 'border-emerald-700 text-slate-300' : i === step ? 'border-emerald-400 text-emerald-300' : 'border-slate-700 text-slate-500'}`}
+        <div className="flex gap-1" role="tablist" aria-label="Етапи турніру">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.active}
+              onClick={() => setSelected(t.id)}
+              className={`flex min-h-14 min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-lg border px-0.5 text-[11px] leading-tight font-semibold active:scale-95 ${t.active ? 'border-emerald-400 bg-emerald-700 text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
             >
-              {i + 1}. {label}
-            </li>
+              <span className={`size-2 rounded-full ${t.dot}`} />
+              <span className="line-clamp-2 max-w-full text-center break-words hyphens-auto">{t.label}</span>
+            </button>
           ))}
-        </ol>
+        </div>
         {winner && (
           <button type="button" className="card flex w-full items-center gap-3 p-3 text-left" onClick={() => onTeam(winner)}>
             <span className="text-2xl">🏆</span>
@@ -222,9 +243,9 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
           {main.label}
         </button>
         {extra.length > 0 && (
-          <div className="flex gap-1">
+          <div className="grid grid-cols-3 gap-1">
             {extra.map((x) => (
-              <button key={x.label} type="button" className="btn min-w-0 flex-1 flex-col !gap-0 !px-1 !py-1 text-center" onClick={x.run}>
+              <button key={x.label} type="button" className="btn min-w-0 flex-col !gap-0 !px-1 !py-1 text-center" onClick={x.run}>
                 <span aria-hidden="true">{x.icon}</span>
                 <span className="max-w-full truncate text-[11px] text-slate-300">{x.label}</span>
               </button>
@@ -232,28 +253,26 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
           </div>
         )}
 
-        <select className="field w-full font-semibold" aria-label="Етап" value={currentId} onChange={(e) => setSelected(e.target.value)}>
-          {isEuro && <option value={ENTRIES}>Учасники</option>}
-          {(['qualifying', 'finals'] as const).map((section) => {
-            const list = stages.filter((s) => s.section === section);
-            return (
-              list.length > 0 && (
-                <optgroup key={section} label={section === 'qualifying' ? (isEuro ? 'Кваліфікація' : 'Відбір') : isEuro ? 'Турнір' : 'Фінальний турнір'}>
-                  {list.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {dot(s)} {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )
-            );
-          })}
-        </select>
+        {current?.section === 'qualifying' && qualifying.length > 2 && (
+          <select className="field w-full font-semibold" aria-label="Зона відбору" value={currentId} onChange={(e) => setSelected(e.target.value)}>
+            {qualifying.map((s) => (
+              <option key={s.id} value={s.id}>
+                {isStageDone(event.stages[s.id]) ? '🟢' : event.stages[s.id] ? '🟡' : '⚪'} {s.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {current ? (
-        <div key={current.id} className="fade-in">
-          {stageView(current)}
+        <div key={currentId} className="fade-in space-y-3">
+          {stageView(current, currentId === FINAL)}
+          {currentId === FINAL && stages.filter((s) => s.thirdPlaceOf && event.stages[s.id]).map((s) => (
+            <div key={s.id} className="space-y-2">
+              <h2 className="text-center text-sm font-bold text-slate-300">{s.name}</h2>
+              {stageView(s)}
+            </div>
+          ))}
         </div>
       ) : started ? (
         <div className="mx-auto max-w-md space-y-3">

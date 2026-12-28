@@ -67,9 +67,9 @@ export function TeamCrest({ team, size = 32 }: { team: Team; size?: number }) {
         <Pattern pattern={pattern} color={secondary} />
       </g>
       <path d={path} fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth="1.600" />
-      {/* На малих розмірах абревіатура нечитабельна — лишаємо тільки кольори. */}
-      {size >= 28 && (
-        <text x="20" y="24.500" textAnchor="middle" fontSize="11.500" fontWeight="800" fill="#fff" stroke="#00141e" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">
+      {/* У списках абревіатура більша, щоб читалася; на зовсім малих лишаємо тільки кольори. */}
+      {size >= 18 && (
+        <text x="20" y={size >= 28 ? 24.5 : 26} textAnchor="middle" fontSize={size >= 28 ? 11.5 : 15} fontWeight="800" fill="#fff" stroke="#00141e" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">
           {team.code}
         </text>
       )}
