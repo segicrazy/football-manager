@@ -260,5 +260,3 @@ export const nations: Team[] = Object.entries(RANKING).flatMap(([confederation, 
   }),
 );
 
-/** Відсторонені ФІФА та УЄФА: лишаються в рейтингу, але у відборах не грають. */
-export const SUSPENDED = new Set([nationId('RUS')]);

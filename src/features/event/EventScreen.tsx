@@ -16,9 +16,10 @@ import {
   type StageDef,
 } from '../../domain/event';
 import type { GameState } from '../../domain/types';
-import { clubsElsewhere, eventOf, seedRating, type EventOp } from '../../state/events';
+import { clubsElsewhere, eventOf, isLockedByOthers, seedRating, waitingFor, type EventOp } from '../../state/events';
 import type { Action } from '../../state/reducer';
 import { Bracket } from '../cup/CupScreen';
+import { allocate } from '../../domain/access';
 import { EuroSetup } from './EuroSetup';
 import { GroupsView } from './GroupsView';
 
@@ -67,8 +68,8 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   const qualified = qualifying.every((s) => isStageDone(event.stages[s.id]));
   const allDone = stages.every((s) => isStageDone(event.stages[s.id]));
 
-  const status = (s: StageDef) =>
-    isStageDone(event.stages[s.id]) ? '✓' : event.stages[s.id] ? '▶' : canDrawStage(def, event, s) ? '○' : '🔒';
+  const canDraw = (s: StageDef) => canDrawStage(def, event, s) && !waitingFor(state, eventId, s.id);
+  const status = (s: StageDef) => (isStageDone(event.stages[s.id]) ? '✓' : event.stages[s.id] ? '▶' : canDraw(s) ? '○' : '🔒');
 
   const undraw = (s: StageDef) => {
     const later = dependentStages(def, s.id).filter((id) => event.stages[id]);
@@ -84,6 +85,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
       const waiting = s.needs
         .map((id) => def.stages.find((x) => x.id === id)!)
         .filter((x) => isStageUsed(event, x) && !isStageDone(event.stages[x.id]));
+      const source = waitingFor(state, eventId, s.id);
       return (
         <div className="card mx-auto max-w-md space-y-3 p-5 text-center">
           <p className="text-sm text-slate-400">
@@ -91,19 +93,21 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
               ? 'Спершу оберіть усіх учасників.'
               : s.thirdPlaceOf
                 ? "Пара з'явиться, щойно будуть зіграні обидва півфінали."
-                : waiting.length
+                : source && isStageUsed(event, s)
+                  ? `Спершу дограйте: ${source}. Звідти сюди спускаються клуби.`
+                  : waiting.length
                   ? `Спершу дограйте: ${waiting.map((x) => x.name).join(', ')}.`
                   : 'Учасники відомі — можна проводити жеребкування.'}
           </p>
           {!s.thirdPlaceOf && (
-            <button type="button" className="btn btn-primary w-full" disabled={!canDrawStage(def, event, s)} onClick={() => run({ type: 'draw', stage: s.id })}>
+            <button type="button" className="btn btn-primary w-full" disabled={!canDraw(s)} onClick={() => run({ type: 'draw', stage: s.id })}>
               {s.id === 'ko' ? '🏆 Сформувати сітку' : '🔀 Провести жереб'}
             </button>
           )}
         </div>
       );
     }
-    const locked = isStageLocked(def, event, s.id);
+    const locked = isStageLocked(def, event, s.id) || isLockedByOthers(state, eventId, s.id);
     const key = `${event.edition}:${s.id}`;
     return (
       <div className="space-y-3">
@@ -225,10 +229,16 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         </div>
       ) : (
         <div className="mx-auto max-w-md space-y-3">
-          <EuroSetup def={def} entries={event.entries!} rating={rating} elsewhere={clubsElsewhere(state, eventId)} onChange={(entries) => run({ type: 'entries', entries })} />
-          <button type="button" className="btn btn-primary sticky bottom-20 w-full lg:bottom-3" disabled={!ready} onClick={() => jump({ type: 'draw', stage: stages[0].id })}>
+          <EuroSetup def={def} entries={event.entries!} rating={rating} elsewhere={clubsElsewhere(state, eventId)} onChange={(entries) => run({ type: 'entries', entries })}
+            onFromLeagues={() => run({ type: 'fillFromLeagues' })}
+            estimated={allocate(state, event.edition).estimated}
+          />
+          <button type="button" className="btn btn-primary sticky bottom-20 w-full lg:bottom-3" disabled={!ready || !!waitingFor(state, eventId, stages[0].id)} onClick={() => jump({ type: 'draw', stage: stages[0].id })}>
             🔀 Провести жереб
           </button>
+          {waitingFor(state, eventId, stages[0].id) && (
+            <p className="text-center text-xs text-slate-400">Спершу дограйте: {waitingFor(state, eventId, stages[0].id)} — або натисніть «Дограти весь турнір».</p>
+          )}
         </div>
       )}
 

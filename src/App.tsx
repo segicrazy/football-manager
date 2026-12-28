@@ -3,14 +3,14 @@ import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
 import { StandingsTable } from './components/StandingsTable';
 import { recordGames, TeamModal, teamGames } from './components/TeamModal';
-import { getLeague, getTeam, nameOf } from './data';
+import { getTeam, nameOf } from './data';
 import { countryOf } from './data/countries';
 import { eventDef } from './data/events';
 import { customZones } from './domain/custom';
 import { editionLabel, eventGames, stageTables } from './domain/event';
 import { fifaRanking, uefaRanking } from './domain/ratings';
-import { seasonLabel, seasonTable, superCupTie } from './domain/season';
-import { computeStandings, teamForm, teamForms } from './domain/standings';
+import { seasonLabel, seasonLeague, seasonTable, superCupTie } from './domain/season';
+import { computeStandings, teamForm } from './domain/standings';
 import { recentGames } from './domain/stats';
 import type { CustomTournament } from './domain/types';
 import { CreateTournament } from './features/constructor/CreateTournament';
@@ -19,6 +19,10 @@ import { EventScreen } from './features/event/EventScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
 import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
+import { SeasonReviewModal } from './features/review/SeasonReview';
+import { SearchModal } from './features/search/SearchModal';
+import { trophies } from './domain/review';
+import { SeasonEnd } from './features/league/SeasonEnd';
 import { RankingsScreen, type RankingView } from './features/rankings/RankingsScreen';
 import { Settings } from './features/settings/Settings';
 import { StatsScreen, type StatsSelection } from './features/stats/StatsScreen';
@@ -49,6 +53,8 @@ export default function App({ loaded }: { loaded: Loaded }) {
   const [creating, setCreating] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [reviewing, setReviewing] = useState<number | null>(null);
   const [stats, setStats] = useState<StatsSelection>({ view: 'teams', a: '', b: '' });
   const [question, setQuestion] = useState<{ message: string; choices: Choice[] } | null>(null);
   const ask: Ask = (message, action) =>
@@ -56,12 +62,11 @@ export default function App({ loaded }: { loaded: Loaded }) {
 
   // Матчі, Таблиця та Кубок показують відкритий турнір: країну або турнір конструктора.
   const custom = activeCustom(state);
-  const league = getLeague(season.leagueId);
+  const league = seasonLeague(season);
   const country = countryOf(league.id);
   const matches = custom ? custom.matches : season.matches;
   const rows = custom ? computeStandings(custom.teamIds, custom.matches, nameOf, 'goals') : seasonTable(league, season);
   const isCustomCup = custom?.format === 'cup';
-  const forms = teamForms(matches);
 
   // Турніри збірних, єврокубки й рейтинги — розділи Головної.
   const navTab = tab === 'event' || tab === 'rankings' ? 'home' : tab;
@@ -125,7 +130,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
       matches: season.matches,
       cups: [
         ...country.cups.map((def) => ({ name: def.tab, cup: season.cups[def.id] })),
-        ...(superCup.format === 'four' ? [{ name: 'Суперкубок', cup: season.cups[superCup.id] }] : []),
+        ...(superCup?.format === 'four' ? [{ name: 'Суперкубок', cup: season.cups[superCup.id] }] : []),
       ],
       superCup: superCupTie(season, openLeague),
     };
@@ -165,6 +170,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             move: ranked.move,
           }
         }
+        trophies={trophies(state, teamId)}
         strength={strengthOf(state, teamId)}
         onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
         onFullStats={
@@ -185,7 +191,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
     <div className="mx-auto max-w-6xl px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
       <header className="sticky top-0 z-10 -mx-3 flex items-center justify-between gap-3 border-b border-slate-800/60 bg-slate-950/85 px-3 pt-[calc(0.375rem+env(safe-area-inset-top))] pb-1.5 backdrop-blur-md">
         <div className="min-w-0">
-          <h1 className="truncate text-base leading-tight font-extrabold">{title}</h1>
+          <h1 className="truncate text-sm leading-tight font-extrabold sm:text-base">{title}</h1>
           {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
         </div>
 
@@ -204,7 +210,10 @@ export default function App({ loaded }: { loaded: Loaded }) {
           ))}
         </nav>
 
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-1">
+          <button type="button" className="btn size-11 !p-0 text-xl" onClick={() => setSearching(true)} aria-label="Пошук" title="Пошук">
+            🔍
+          </button>
           <button
             type="button"
             className={`btn size-11 !p-0 text-xl ${tab === 'rankings' ? 'btn-primary' : ''}`}
@@ -261,12 +270,20 @@ export default function App({ loaded }: { loaded: Loaded }) {
               setRankingView(home.category === 'national' ? 'fifa' : 'uefa');
               go('rankings');
             }}
+            dispatch={dispatch}
+            ask={ask}
+            onReview={setReviewing}
             onCustom={openCustom}
             onDelete={removeCustom}
             onCreate={() => setCreating(true)}
           />
         )}
         {matchTab && isCustomCup && wrongFormat('Це турнір на виліт: тут немає турів і таблиці.', 'Відкрити сітку', 'cup')}
+        {leagueView && !custom && (
+          <div className="mx-auto lg:max-w-2xl">
+            <SeasonEnd season={season} moves={state.moves} dispatch={dispatch} ask={ask} />
+          </div>
+        )}
         {leagueView && (
           <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-5">
             <div className={tab === 'matches' ? 'fade-in' : 'hidden lg:block'}>
@@ -277,13 +294,13 @@ export default function App({ loaded }: { loaded: Loaded }) {
                 rounds={custom ? customRounds(custom) : totalRounds(season)}
                 dispatch={dispatch}
                 ask={ask}
+                strength={(id) => strengthOf(state, id)}
               />
             </div>
             <div className={`min-w-0 ${tab === 'table' ? 'fade-in' : 'hidden lg:block'}`}>
               <StandingsTable
                 rows={rows}
                 zones={custom ? customZones(custom) : league.zones}
-                formOf={(id) => forms.get(id) ?? []}
                 onTeam={setTeamId}
               />
             </div>
@@ -345,6 +362,27 @@ export default function App({ loaded }: { loaded: Loaded }) {
       )}
 
       {settingsOpen && <Settings indexed={loaded.indexed} state={state} dispatch={dispatch} ask={ask} onClose={() => setSettingsOpen(false)} />}
+
+      {searching && (
+        <SearchModal
+          onTeam={(id) => {
+            setSearching(false);
+            setTeamId(id);
+          }}
+          onLeague={(leagueId) => {
+            setSearching(false);
+            dispatch({ type: 'openCountry', leagueId });
+            go('table');
+          }}
+          onEvent={(id) => {
+            setSearching(false);
+            setEventId(id);
+            go('event');
+          }}
+          onClose={() => setSearching(false)}
+        />
+      )}
+      {reviewing !== null && <SeasonReviewModal state={state} year={reviewing} onClose={() => setReviewing(null)} />}
 
       {question && (
         <Modal title="Підтвердження" onClose={() => setQuestion(null)}>

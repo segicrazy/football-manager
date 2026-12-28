@@ -99,7 +99,7 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
   const fill = () => {
     const need = goal - count;
     if (need <= 0) return setSelected(selected.slice(0, goal));
-    const pool = (category === 'clubs' ? clubs : nations).map((t) => t.id);
+    const pool = (category === 'clubs' ? clubs.filter((t) => t.tier !== 3) : nations).map((t) => t.id);
     const ids = shuffle(pool.filter((id) => !chosen.has(id))).slice(0, need);
     const added = Array.from({ length: need - ids.length }, (_, i) => generatedTeam(category, own.length + i + 1));
     setOwn((list) => [...list, ...added]);
@@ -108,7 +108,8 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
 
   const query = search.trim().toLowerCase();
   const inFilter = (t: Team) => (category === 'clubs' ? t.country === country : t.confederation === confederation);
-  const base = (category === 'clubs' ? clubs : nations)
+  // Нижчі ліги грають лише в кубках своїх країн.
+  const base = (category === 'clubs' ? clubs.filter((t) => t.tier !== 3) : nations)
     .filter((t) => (query ? t.name.toLowerCase().includes(query) : inFilter(t)))
     .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
 

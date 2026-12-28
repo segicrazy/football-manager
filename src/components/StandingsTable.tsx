@@ -1,7 +1,6 @@
 import { getTeam } from '../data';
-import type { Result, StandingRow } from '../domain/standings';
+import type { StandingRow } from '../domain/standings';
 import type { Zone, ZoneId } from '../domain/types';
-import { FormBadges } from './FormBadges';
 import { TeamCrest } from './TeamCrest';
 
 /** Квадратний бейдж позиції: колір зони з достатнім контрастом до цифри. */
@@ -16,17 +15,16 @@ const ZONE_COLOR: Record<ZoneId, string> = {
 
 // Сталі ширини колонок і висота рядка — однакові для будь-якої кількості команд.
 const COLUMNS: { label: string; title: string; width: number; value: (r: StandingRow) => string | number }[] = [
-  { label: 'І', title: 'Ігри', width: 21, value: (r) => r.played },
-  { label: 'В', title: 'Виграші', width: 21, value: (r) => r.won },
-  { label: 'Н', title: 'Нічиї', width: 21, value: (r) => r.drawn },
-  { label: 'П', title: 'Поразки', width: 21, value: (r) => r.lost },
-  { label: 'З-П', title: 'Забиті-пропущені', width: 46, value: (r) => `${r.goalsFor}-${r.goalsAgainst}` },
-  { label: 'РМ', title: "Різниця м'ячів", width: 33, value: (r) => (r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff) },
-  { label: 'О', title: 'Очки', width: 28, value: (r) => r.points },
+  { label: 'І', title: 'Ігри', width: 19, value: (r) => r.played },
+  { label: 'В', title: 'Виграші', width: 19, value: (r) => r.won },
+  { label: 'Н', title: 'Нічиї', width: 19, value: (r) => r.drawn },
+  { label: 'П', title: 'Поразки', width: 19, value: (r) => r.lost },
+  { label: 'З-П', title: 'Забиті-пропущені', width: 39, value: (r) => `${r.goalsFor}-${r.goalsAgainst}` },
+  { label: 'РМ', title: "Різниця м'ячів", width: 28, value: (r) => (r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff) },
+  { label: 'О', title: 'Очки', width: 26, value: (r) => r.points },
 ];
-const RANK_WIDTH = 32;
-const TEAM_MIN_WIDTH = 118;
-const FORM_WIDTH = 112;
+const RANK_WIDTH = 28;
+const TEAM_MIN_WIDTH = 104;
 
 export function ZoneLegend({ zones }: { zones: readonly Zone[] }) {
   return (
@@ -48,14 +46,12 @@ interface Props {
   title?: string;
   /** Кілька груп поруч мають спільну легенду. */
   legend?: boolean;
-  /** Без функції форму не показуємо (архівні таблиці). */
-  formOf?: (teamId: string) => Result[];
   onTeam?: (teamId: string) => void;
 }
 
-export function StandingsTable({ rows, zones = [], title, legend = true, formOf, onTeam }: Props) {
+export function StandingsTable({ rows, zones = [], title, legend = true, onTeam }: Props) {
   const zoneAt = (position: number) => zones.find((z) => position >= z.from && position <= z.to);
-  const minWidth = RANK_WIDTH + TEAM_MIN_WIDTH + COLUMNS.reduce((sum, c) => sum + c.width, 0) + (formOf ? FORM_WIDTH : 0);
+  const minWidth = RANK_WIDTH + TEAM_MIN_WIDTH + COLUMNS.reduce((sum, c) => sum + c.width, 0);
 
   return (
     <div className="card overflow-hidden">
@@ -69,7 +65,6 @@ export function StandingsTable({ rows, zones = [], title, legend = true, formOf,
             {COLUMNS.map((c) => (
               <col key={c.label} style={{ width: c.width }} />
             ))}
-            {formOf && <col style={{ width: FORM_WIDTH }} />}
           </colgroup>
           <thead className="text-xs text-slate-400">
             <tr className="h-9">
@@ -82,7 +77,6 @@ export function StandingsTable({ rows, zones = [], title, legend = true, formOf,
                   {c.label}
                 </th>
               ))}
-              {formOf && <th className="font-medium">Форма</th>}
             </tr>
           </thead>
           <tbody>
@@ -91,8 +85,8 @@ export function StandingsTable({ rows, zones = [], title, legend = true, formOf,
               const zone = zoneAt(i + 1);
               const name = (
                 <>
-                  <TeamCrest team={team} size={22} />
-                  <span className="line-clamp-2 min-w-0 leading-[1.15] font-medium break-words">{team.short ?? team.name}</span>
+                  <TeamCrest team={team} size={20} />
+                  <span className="min-w-0 truncate py-1 font-medium whitespace-nowrap">{team.short ?? team.name}</span>
                 </>
               );
               const cell = 'border-t border-slate-800 group-hover:bg-slate-800';
@@ -106,13 +100,13 @@ export function StandingsTable({ rows, zones = [], title, legend = true, formOf,
                       {i + 1}
                     </span>
                   </td>
-                  <td className={`${cell} sticky z-[1] bg-slate-900 pr-1 pl-1`} style={{ left: RANK_WIDTH }}>
+                  <td className={`${cell} sticky z-[1] bg-slate-900 pl-0.5`} style={{ left: RANK_WIDTH }}>
                     {onTeam ? (
-                      <button type="button" title={team.name} className="flex w-full items-center gap-1.5 text-left">
+                      <button type="button" title={team.name} className="flex w-full items-center gap-1 text-left">
                         {name}
                       </button>
                     ) : (
-                      <span title={team.name} className="flex items-center gap-1.5">
+                      <span title={team.name} className="flex items-center gap-1">
                         {name}
                       </span>
                     )}
@@ -122,11 +116,6 @@ export function StandingsTable({ rows, zones = [], title, legend = true, formOf,
                       {c.value(row)}
                     </td>
                   ))}
-                  {formOf && (
-                    <td className={`${cell} text-center whitespace-nowrap`}>
-                      <FormBadges form={formOf(row.teamId)} />
-                    </td>
-                  )}
                 </tr>
               );
             })}

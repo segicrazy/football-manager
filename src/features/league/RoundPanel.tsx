@@ -4,6 +4,7 @@ import { MatchCard } from '../../components/MatchCard';
 import { PairEditor } from '../../components/PairEditor';
 import { usePaged } from '../../components/ShowMore';
 import { getTeam } from '../../data';
+import { featuredMatch } from '../../domain/review';
 import type { Match } from '../../domain/types';
 import type { Action } from '../../state/reducer';
 
@@ -14,9 +15,10 @@ interface Props {
   rounds: number;
   dispatch: Dispatch<Action>;
   ask: Ask;
+  strength: (teamId: string) => number;
 }
 
-export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, rounds, dispatch, ask }: Props) {
+export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, rounds, dispatch, ask, strength }: Props) {
   /** undefined — редактор закрито, null — новий матч. */
   const [editing, setEditing] = useState<Match | null | undefined>(undefined);
   const matches = allMatches.filter((m) => m.round === round);
@@ -24,6 +26,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
   const free = teamIds.filter((id) => !busy.has(id));
   // Наполовину введений рахунок — теж ручна робота, його не перезаписуємо.
   const unscored = matches.filter((m) => m.homeGoals === null && m.awayGoals === null);
+  const featured = featuredMatch(matches, strength);
   const { visible, more } = usePaged(matches, round);
   const names = free.slice(0, 12).map((id) => getTeam(id).name).join(', ') + (free.length > 12 ? ` та ще ${free.length - 12}` : '');
 
@@ -84,6 +87,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
           <MatchCard
             key={m.id}
             match={m}
+            featured={m.id === featured}
             onScore={(side, goals) => dispatch({ type: 'setScore', id: m.id, side, goals })}
             onAuto={() => dispatch({ type: 'autoScore', ids: [m.id] })}
             onClear={() => dispatch({ type: 'clearScore', id: m.id })}

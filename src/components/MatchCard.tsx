@@ -12,10 +12,12 @@ interface Props {
   onClear: () => void;
   /** Без функції пару змінити не можна (групи турнірів збірних, єврокубки). */
   onEdit?: () => void;
+  /** Найсильніша вивіска туру. */
+  featured?: boolean;
 }
 
 /** Рядок списку матчів: команди одна під одною, рахунок праворуч. */
-export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit }: Props) {
+export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, featured }: Props) {
   const { homeGoals, awayGoals } = match;
   const hasScore = homeGoals !== null || awayGoals !== null;
   const played = homeGoals !== null && awayGoals !== null;
@@ -35,8 +37,9 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit }: P
   };
 
   return (
-    <li className="flex items-center gap-1 py-1.5 pr-1 pl-3">
+    <li className={`flex items-center gap-1 py-1.5 pr-1 pl-3 ${featured ? 'rounded-xl ring-1 ring-amber-400/80 ring-inset' : ''}`}>
       <div className="min-w-0 flex-1 space-y-0.5">
+        {featured && <span className="mt-0.5 inline-block rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">🔥 Матч туру</span>}
         {side('home', match.homeId, homeGoals, awayGoals)}
         {side('away', match.awayId, awayGoals, homeGoals)}
       </div>

@@ -20,6 +20,10 @@ export interface Team {
   logo?: string;
   country?: string;
   division?: string;
+  /** Лише клуби: 1 — вища ліга, 2 — друга, 3 — нижчі (грають тільки в кубках). Без урахування ротації сезонів. */
+  tier?: 1 | 2 | 3;
+  /** Дубль або молодіжна команда: не підвищується. */
+  reserve?: boolean;
   /** Лише збірні: прапор 4:3 у public/ та конфедерація. */
   flag?: string;
   confederation?: Confederation;
@@ -45,6 +49,8 @@ export interface League {
   teamIds: string[];
   zones: Zone[];
   tiebreak?: Tiebreak;
+  /** Кількість кіл; без поля — два. */
+  legs?: number;
 }
 
 export interface Match {
@@ -83,10 +89,19 @@ export interface Cup {
   slots?: (number[] | null)[];
 }
 
+export interface Rotation {
+  relegated: string[];
+  promoted: string[];
+}
+
 export interface Season {
   leagueId: string;
   startYear: number;
   currentRound: number;
+  /** Склад вищої ліги в цьому сезоні. */
+  teamIds: string[];
+  /** Сезон завершено: хто вже напевно міняє дивізіон (стики лежать у cups.playoff). */
+  rotation: Rotation | null;
   matches: Match[];
   /** Кубки країни за id. */
   cups: Record<string, Cup>;
@@ -154,6 +169,8 @@ export interface SeasonSummary {
   otherCups?: Record<string, string | null>;
   superCup: (Tie & { winnerId: string }) | null;
   table: StandingRow[];
+  /** Хто змінив дивізіон після сезону. */
+  moved?: Rotation;
   /** Немає в архівах, створених до версії 3: лишилась тільки таблиця. */
   games?: GameRecord[];
 }
@@ -183,6 +200,8 @@ export interface EuroEntries {
   qualifying: string[];
   /** false — усі 36 команд одразу в основному етапі. */
   withQualifying: boolean;
+  /** true — порядок кваліфікації задано за регламентом (спочатку учасники 1-го раунду), а не за рейтингом. */
+  ordered?: boolean;
 }
 
 /** Багатоетапний турнір: збірні або єврокубок. */
@@ -219,12 +238,16 @@ export interface FifaRating {
 export interface UefaRating {
   /** Бали завершених у застосунку єврокубків: рік → клуб → бали. */
   seasons: Record<string, Record<string, number>>;
+  /** Для коефіцієнтів країн: рік → країна → [сума балів клубів, кількість клубів]. */
+  countries: Record<string, Record<string, [number, number]>>;
   /** Коефіцієнти клубів до останнього перерахунку. */
   before: Record<string, number> | null;
   mark: string;
 }
 
 export interface GameState {
+  /** Країни, закріплені зірочкою на Головній. */
+  favorites: string[];
   activeLeagueId: string;
   /** Відкритий турнір конструктора; null — реальна країна activeLeagueId. */
   activeCustomId: string | null;
@@ -233,6 +256,8 @@ export interface GameState {
   history: SeasonSummary[];
   /** Змінена вручну сила команд; решта — з бази. */
   strengths: Record<string, number>;
+  /** Клуби, що змінили дивізіон: клуб → новий дивізіон. */
+  moves: Record<string, string>;
   /** Турніри збірних та єврокубки за id. */
   events: Record<string, EventState>;
   eventHistory: EventSummary[];

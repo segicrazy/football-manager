@@ -1,3 +1,4 @@
+import { squadOf } from './rotation';
 import { describe, expect, it } from 'vitest';
 import { getLeague, teams } from '../data';
 import { COUNTRIES } from '../data/countries';
@@ -92,7 +93,7 @@ describe('England', () => {
   it('gives every country cup a consistent field', () => {
     for (const country of COUNTRIES) {
       for (const def of country.cups) {
-        const cup = def.create();
+        const cup = def.create({ squad: (division) => squadOf({}, division) });
         let winners = 0;
         cup.rounds.forEach((ties, r) => {
           expect(winners + cup.entrants[r].length, `${def.id} round ${r}`).toBe(2 * ties.length);

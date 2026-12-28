@@ -1,10 +1,10 @@
-// Статистика за всі сезони: поточні сезони всіх країн плюс архів. Турніри конструктора входять, лише якщо це ввімкнено.
 import { getLeague } from '../data';
+// Статистика за всі сезони: поточні сезони всіх країн плюс архів. Турніри конструктора входять, лише якщо це ввімкнено.
 import { countryOf } from '../data/countries';
 import { eventDef } from '../data/events';
 import { eventGames } from './event';
 import { roundCount } from './schedule';
-import { cupGames, seasonGames } from './season';
+import { cupGames, seasonGames, seasonLeague } from './season';
 import type { Result } from './standings';
 import type { Competition, CustomTournament, GameRecord, GameState, SeasonSummary } from './types';
 
@@ -73,7 +73,7 @@ export function allGames(state: GameState): GameEntry[] {
   return [
     ...state.history.flatMap((s) => stamp(s.games ?? superCupOnly(s), s.leagueId, s.startYear)),
     ...Object.values(state.seasons).flatMap((s) =>
-      stamp(seasonGames(getLeague(s.leagueId), s), s.leagueId, s.startYear),
+      stamp(seasonGames(seasonLeague(s), s), s.leagueId, s.startYear),
     ),
     ...included(state).flatMap((t) => stamp(customGames(t), t.id, t.startYear)),
     ...state.eventHistory.flatMap((s) => stamp(s.games, s.eventId, s.edition)),
@@ -97,9 +97,9 @@ function gameDates(state: GameState, games: readonly GameEntry[]): number[] {
   for (const s of Object.values(state.seasons)) {
     const { cups, superCup } = countryOf(s.leagueId);
     const prefix = `${s.leagueId}:${s.startYear}:`;
-    totals.set(`${prefix}league:`, roundCount(getLeague(s.leagueId).teamIds.length, 2) + 1);
+    totals.set(`${prefix}league:`, roundCount(s.teamIds.length, getLeague(s.leagueId).legs ?? 2) + 1);
     cups.forEach((c) => totals.set(`${prefix}cup:${c.tab}`, s.cups[c.id].rounds.length));
-    if (superCup.format === 'four') totals.set(`${prefix}supercup:Суперкубок`, 1000);
+    if (superCup?.format === 'four') totals.set(`${prefix}supercup:Суперкубок`, 1000);
   }
   const order = new Map<string, number>();
   return games.map((g) => {
@@ -112,7 +112,7 @@ function gameDates(state: GameState, games: readonly GameEntry[]): number[] {
     }
     if (g.competition === 'supercup') {
       const { superCup } = countryOf(g.tournamentId);
-      return g.startYear + (superCup.format === 'match' && superCup.timing === 'end' ? 0.999 : g.round / 1000);
+      return g.startYear + (superCup?.format === 'match' && superCup.timing === 'end' ? 0.999 : g.round / 1000);
     }
     return g.startYear + (g.competition === 'league' ? g.round : g.round + 1) / (totals.get(key)! + 1);
   });

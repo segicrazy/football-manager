@@ -30,7 +30,7 @@ interface ScreenProps {
 export function CupScreen({ view, onView, league, season, rows, dispatch, ask }: ScreenProps) {
   const country = countryOf(league.id);
   // Після зміни країни у view може лишитися кубок іншої.
-  const def = country.cups.find((c) => c.id === view) ?? (view === 'super' ? undefined : country.cups[0]);
+  const def = country.cups.find((c) => c.id === view) ?? (view === 'super' && country.superCup ? undefined : country.cups[0]);
   const { superCup } = country;
 
   return (
@@ -41,13 +41,15 @@ export function CupScreen({ view, onView, league, season, rows, dispatch, ask }:
             {c.tab}
           </button>
         ))}
-        <button type="button" aria-pressed={!def} onClick={() => onView('super')}>
-          Суперкубок
-        </button>
+        {superCup && (
+          <button type="button" aria-pressed={!def} onClick={() => onView('super')}>
+            Суперкубок
+          </button>
+        )}
       </div>
       {def ? (
         <Bracket key={def.id} cup={season.cups[def.id]} cupId={def.id} name={def.name} legsChoice={def.legsChoice} dispatch={dispatch} ask={ask} />
-      ) : superCup.format === 'four' ? (
+      ) : superCup?.format === 'four' ? (
         <div className="space-y-3">
           <h2 className="text-center font-bold">{superCup.name}</h2>
           <p className="text-center text-sm text-slate-400">
@@ -253,7 +255,7 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
 
 function SuperCup({ league, season, rows, dispatch }: Pick<ScreenProps, 'league' | 'season' | 'rows' | 'dispatch'>) {
   const country = countryOf(league.id);
-  const { superCup } = country;
+  const superCup = country.superCup!;
   const { name } = superCup;
   const timing = superCup.format === 'match' ? superCup.timing : 'start';
   const tie = superCupTie(season, rows);

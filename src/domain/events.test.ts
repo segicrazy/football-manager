@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { clubs, getTeam, nations } from '../data';
 import { EVENTS, eventDef } from '../data/events';
-import { SUSPENDED } from '../data/nations';
 import { eventOf, seedRating, type EventOp } from '../state/events';
 import { initialState, reducer } from '../state/reducer';
 import { winnerOf } from './cup';
 import { drawGroups, leaguePhaseRounds } from './draw';
-import { eventWinner, isStageDone, stageTables } from './event';
+import { createEvent, eventWinner, isStageDone, stageTables } from './event';
 import { euroPoints, expectedResult, fifaDelta, fifaPoints, fifaRanking, uefaRanking, uefaTotals } from './ratings';
 import type { EuroEntries, GameState, GroupsStage } from './types';
 
@@ -77,7 +76,6 @@ describe('national tournaments', () => {
         expect(list).toHaveLength(count);
         expect(new Set(list.flat()).size).toBe(teams);
         expect(list.flat()).toHaveLength(teams);
-        expect(list.flat().some((t) => SUSPENDED.has(t))).toBe(false);
         const done = act(drawn, id, { type: 'autoAll' });
         const def = eventDef(id);
         def.stages.forEach((s) => expect(isStageDone(eventOf(done, id).stages[s.id]), `${id}/${s.id}`).toBe(true));
@@ -193,7 +191,10 @@ describe('European cups', () => {
 
   it('refuses to draw until every place is taken', () => {
     const entries = { ...entriesFor('ucl'), qualifying: [] };
-    const state = act(initialState(), 'ucl', { type: 'entries', entries }, { type: 'autoAll' });
+    // Стартовий сезон уже з реальним жеребом, тому перевіряємо наступний.
+    const start = initialState();
+    start.events.ucl = createEvent(eventDef('ucl'), 2027);
+    const state = act(start, 'ucl', { type: 'entries', entries }, { type: 'autoAll' });
     expect(eventOf(state, 'ucl').stages).toEqual({});
   });
 
@@ -223,17 +224,16 @@ describe('European cups', () => {
     expect(points[winner]).toBe(expected);
   });
 
-  it('starts from the real coefficients and keeps a finished season in the five-year sum', () => {
+  it('starts club coefficients and FIFA points at zero and keeps a finished season in the sum', () => {
     const start = initialState();
-    expect(uefaTotals(start)['real-madrid']).toBe(29 + 34 + 24.5 + 27);
+    expect(Object.keys(uefaTotals(start))).toHaveLength(0);
+    expect(fifaRanking(start).every((r) => r.points === 0)).toBe(true);
     const done = act(start, 'uecl', { type: 'entries', entries: entriesFor('uecl') }, { type: 'autoAll' });
     const next = act(done, 'uecl', { type: 'newEdition' });
     expect(uefaRanking(done).some((r) => r.move !== 0)).toBe(true);
     const team = eventWinner(eventDef('uecl'), eventOf(done, 'uecl'))!;
-    // Вікно зсунулось: сезон 2022/23 випав, 2026/27 лишився.
     const earned = euroPoints(eventOf(done, 'uecl'))[team];
-    expect(uefaTotals(next)[team]).toBeGreaterThanOrEqual(earned);
-    expect(uefaTotals(next)['real-madrid']).toBe(34 + 24.5 + 27 + (euroPoints(eventOf(done, 'uecl'))['real-madrid'] ?? 0));
+    expect(uefaTotals(next)[team]).toBe(earned);
   });
 
   it('seeds by coefficient, then by strength', () => {

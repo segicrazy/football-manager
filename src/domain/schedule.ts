@@ -14,10 +14,10 @@ const match = (round: number, homeId: string, awayId: string): Match => ({
 export const scheduleId = (round: number, homeId: string, awayId: string) => `${round}:${homeId}>${awayId}`;
 
 /** Кількість турів: коло — це n−1 тур (для непарної кількості n). */
-export const roundCount = (teams: number, legs: 1 | 2) => legs * (teams % 2 ? teams : teams - 1);
+export const roundCount = (teams: number, legs: number) => legs * (teams % 2 ? teams : teams - 1);
 
 /** Календар "кожен з кожним" (круговий метод) в одне чи два кола. */
-export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.random, legs: 1 | 2 = 2): Match[] {
+export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.random, legs = 2): Match[] {
   const ids: (string | null)[] = shuffle(teamIds, rng);
   if (ids.length % 2) ids.push(null); // непарна кількість: хтось пропускає тур
   const n = ids.length;
@@ -35,8 +35,10 @@ export function generateSchedule(teamIds: readonly string[], rng: Rng = Math.ran
     ids.splice(1, 0, ids.pop()!);
   }
 
-  const secondLeg = firstLeg.map((m) => match(m.round + n - 1, m.awayId, m.homeId));
-  const all = legs === 1 ? firstLeg : [...firstLeg, ...secondLeg];
+  // Парні кола — дзеркальні: господарі міняються місцями.
+  const all = Array.from({ length: legs }, (_, leg) =>
+    firstLeg.map((m) => (leg % 2 ? match(m.round + leg * (n - 1), m.awayId, m.homeId) : match(m.round + leg * (n - 1), m.homeId, m.awayId))),
+  ).flat();
   return all.map((m) => ({ ...m, id: scheduleId(m.round, m.homeId, m.awayId) }));
 }
 
@@ -49,15 +51,16 @@ export function drawRound(
   matches: readonly Match[],
   round: number,
   rng: Rng = Math.random,
-  legs: 1 | 2 = 2,
+  legs = 2,
 ): Match[] {
   const busy = new Set(matches.filter((m) => m.round === round).flatMap((m) => [m.homeId, m.awayId]));
   const free = shuffle(
     teamIds.filter((id) => !busy.has(id)),
     rng,
   );
-  const played = new Set(matches.map((m) => `${m.homeId}>${m.awayId}`));
-  const meetings = (a: string, b: string) => Number(played.has(`${a}>${b}`)) + Number(played.has(`${b}>${a}`));
+  const count = new Map<string, number>();
+  for (const m of matches) count.set(`${m.homeId}>${m.awayId}`, (count.get(`${m.homeId}>${m.awayId}`) ?? 0) + 1);
+  const meetings = (a: string, b: string) => (count.get(`${a}>${b}`) ?? 0) + (count.get(`${b}>${a}`) ?? 0);
   const homeCount = (id: string) => matches.filter((m) => m.homeId === id).length;
 
   let steps = 0;
@@ -82,9 +85,9 @@ export function drawRound(
   }
 
   return (pairs ?? []).map(([a, b]) => {
-    const aTaken = played.has(`${a}>${b}`);
-    const bTaken = played.has(`${b}>${a}`);
-    const bHosts = aTaken || (!bTaken && homeCount(b) < homeCount(a));
+    const aTaken = count.get(`${a}>${b}`) ?? 0;
+    const bTaken = count.get(`${b}>${a}`) ?? 0;
+    const bHosts = aTaken > bTaken || (aTaken === bTaken && homeCount(b) < homeCount(a));
     return bHosts ? match(round, b, a) : match(round, a, b);
   });
 }

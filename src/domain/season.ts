@@ -1,20 +1,28 @@
 // Підсумки сезону: чемпіон, Суперкубок, зіграні матчі, запис в архів.
-import { nameOf } from '../data';
+import { getLeague, nameOf } from '../data';
 import { countryOf } from '../data/countries';
 import { cupRunnerUp, cupWinner, emptyTie, finalRound, winnerOf } from './cup';
 import { computeStandings, type StandingRow } from './standings';
 import type { Cup, GameRecord, League, Match, Season, SeasonSummary, Tie } from './types';
 
 /** Чи зіграно всі матчі ліги в legs кіл. */
-export function isScheduleComplete(teams: number, matches: readonly Match[], legs: 1 | 2 = 2): boolean {
-  const played = new Set(
-    matches.filter((m) => m.homeGoals !== null && m.awayGoals !== null).map((m) => `${m.homeId}>${m.awayId}`),
-  );
-  return played.size >= (legs * teams * (teams - 1)) / 2;
+export function isScheduleComplete(teams: number, matches: readonly Match[], legs = 2): boolean {
+  // Та сама пара «господар — гість» рахується не більше разів, ніж вона можлива за legs кіл.
+  const limit = Math.ceil(legs / 2);
+  const played = new Map<string, number>();
+  for (const m of matches) {
+    if (m.homeGoals === null || m.awayGoals === null) continue;
+    const key = `${m.homeId}>${m.awayId}`;
+    played.set(key, Math.min(limit, (played.get(key) ?? 0) + 1));
+  }
+  return [...played.values()].reduce((a, b) => a + b, 0) >= (legs * teams * (teams - 1)) / 2;
 }
 
+/** Ліга зі складом конкретного сезону. */
+export const seasonLeague = (season: Season): League => ({ ...getLeague(season.leagueId), teamIds: season.teamIds });
+
 export const isLeagueComplete = (league: League, season: Season) =>
-  isScheduleComplete(league.teamIds.length, season.matches);
+  isScheduleComplete(league.teamIds.length, season.matches, league.legs);
 
 /**
  * Автоматичні учасники Суперкубка: чемпіон (або поточний лідер) проти володаря Кубка;
@@ -31,7 +39,7 @@ export const mainCup = (season: Season): Cup => season.cups[countryOf(season.lea
 /** Матч Суперкубка з урахуванням збереженого рахунку (лише якщо учасники ті самі). */
 export function superCupTie(season: Season, table: StandingRow[]): Tie | null {
   // Суперкубок чотирьох — це окрема сітка серед кубків сезону.
-  if (countryOf(season.leagueId).superCup.format === 'four') return null;
+  if (countryOf(season.leagueId).superCup?.format !== 'match') return null;
   const pair = season.superPair ?? season.superAuto ?? superCupPair(table, cupWinner(mainCup(season)));
   if (!pair) return null;
   const [homeId, awayId] = pair;
@@ -75,7 +83,8 @@ export function seasonGames(league: League, season: Season): GameRecord[] {
   [...season.matches].sort((a, b) => a.round - b.round).forEach((m) => add('league', m.round, m));
   const { cups, superCup } = countryOf(season.leagueId);
   cups.forEach((def) => games.push(...cupGames(season.cups[def.id], def.tab)));
-  if (superCup.format === 'four') games.push(...cupGames(season.cups[superCup.id], 'Суперкубок', 'supercup'));
+  if (superCup?.format === 'four') games.push(...cupGames(season.cups[superCup.id], 'Суперкубок', 'supercup'));
+  if (season.cups.playoff) games.push(...cupGames(season.cups.playoff, 'Перехідні матчі'));
   const superTie = superCupTie(season, seasonTable(league, season));
   if (superTie) add('supercup', 0, superTie, [superTie.homePens, superTie.awayPens]);
   return games;
@@ -88,7 +97,7 @@ export function summarizeSeason(league: League, season: Season): SeasonSummary |
 
   const table = seasonTable(league, season);
   const { cups: [, ...others], superCup } = countryOf(season.leagueId);
-  const four = superCup.format === 'four' ? season.cups[superCup.id] : null;
+  const four = superCup?.format === 'four' ? season.cups[superCup.id] : null;
   const tie = four ? four.rounds[finalRound(four)][0] : superCupTie(season, table);
   const superWinner = tie && winnerOf(tie);
   return {
@@ -102,6 +111,7 @@ export function summarizeSeason(league: League, season: Season): SeasonSummary |
       otherCups: Object.fromEntries(others.map((def) => [def.id, cupWinner(season.cups[def.id])])),
     }),
     superCup: tie && superWinner ? { ...tie, winnerId: superWinner } : null,
+    ...(season.rotation && { moved: season.rotation }),
     table,
     games,
   };

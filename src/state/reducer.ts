@@ -1,11 +1,12 @@
 import { DEFAULT_LEAGUE_ID, getLeague, getTeam, registerCustomTeams, teams } from '../data';
-import { countryOf, createSuperFour, superFour } from '../data/countries';
+import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
 import * as cups from '../domain/cup';
 import { createCustom, restartCustom, type CustomDraft } from '../domain/custom';
 import { newId } from '../domain/random';
 import { drawRound, generateSchedule, roundCount } from '../domain/schedule';
-import { seasonTable, summarizeSeason, superCupPair, superCupTie } from '../domain/season';
+import { drawRotation, finishRotation, squadOf, topSquad } from '../domain/rotation';
+import { isLeagueComplete, seasonLeague, seasonTable, summarizeSeason, superCupPair, superCupTie } from '../domain/season';
 import { generatePenalties, generateScore } from '../domain/simulate';
 import type { Cup, CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { reduceEvent, type EventAction } from './events';
@@ -44,29 +45,45 @@ export type Action =
   | { type: 'superAutoScore' }
   | { type: 'superAutoPens' }
   | { type: 'setStrength'; teamId: string; value: number | null }
+  /** Фіксує вильоти й підвищення та складає стики. */
+  | { type: 'endSeason' }
+  | { type: 'cancelRotation' }
   | { type: 'newSeason' }
+  | { type: 'toggleFavorite'; countryId: string }
+  /** Дограє незіграні тури й кубки всіх країн, крім закріплених зірочкою. */
+  | { type: 'simulateAll' }
+  /** Нові єврокубки за підсумками ліг і наступний сезон усіх дограних чемпіонатів, крім обраних. */
+  | { type: 'newEuropeanSeason' }
   | EventAction
   | { type: 'load'; state: GameState };
 
 /** Пара Суперкубка перед стартом сезону: за минулим сезоном або реальна стартова. */
 function openingPair(leagueId: string, previous?: SeasonSummary): [string, string] | null {
   const { superCup } = countryOf(leagueId);
-  if (superCup.format !== 'match' || superCup.timing !== 'start') return null;
+  if (superCup?.format !== 'match' || superCup.timing !== 'start') return null;
   return (previous && superCupPair(previous.table, previous.cupWinnerId)) ?? superCup.initialPair ?? null;
 }
 
-export function createSeason(leagueId: string, startYear = getLeague(leagueId).startYear, previous?: SeasonSummary): Season {
+export function createSeason(
+  leagueId: string,
+  startYear = getLeague(leagueId).startYear,
+  previous?: SeasonSummary,
+  moves: Record<string, string> = {},
+): Season {
   const { cups: defs, superCup } = countryOf(leagueId);
+  const ctx = { previous, squad: (division: string) => squadOf(moves, division) };
   const bracket =
-    superCup.format === 'four'
+    superCup?.format === 'four'
       ? { [superCup.id]: createSuperFour(previous ? superFour(previous) : superCup.initial) }
       : {};
   return {
     leagueId,
     startYear,
     currentRound: 1,
+    teamIds: topSquad(leagueId, moves),
+    rotation: null,
     matches: [],
-    cups: { ...Object.fromEntries(defs.map((def) => [def.id, def.create(previous)])), ...bracket },
+    cups: { ...Object.fromEntries(defs.map((def) => [def.id, def.create(ctx)])), ...bracket },
     superCup: null,
     superPair: null,
     superAuto: openingPair(leagueId, previous),
@@ -77,14 +94,16 @@ export function initialState(): GameState {
   return {
     activeLeagueId: DEFAULT_LEAGUE_ID,
     activeCustomId: null,
+    favorites: [],
     seasons: { [DEFAULT_LEAGUE_ID]: createSeason(DEFAULT_LEAGUE_ID) },
     customs: [],
     history: [],
     strengths: {},
+    moves: {},
     events: {},
     eventHistory: [],
     fifa: { points: {}, before: null, mark: '' },
-    uefa: { seasons: {}, before: null, mark: '' },
+    uefa: { seasons: {}, countries: {}, before: null, mark: '' },
   };
 }
 
@@ -94,8 +113,8 @@ export const activeCustom = (state: GameState): CustomTournament | null =>
 export const customTeamsOf = (state: GameState) => state.customs.flatMap((c) => c.teams);
 
 export function totalRounds(season: Season): number {
-  const n = getLeague(season.leagueId).teamIds.length;
-  return Math.max(roundCount(n, 2), ...season.matches.map((m) => m.round));
+  const n = season.teamIds.length;
+  return Math.max(roundCount(n, getLeague(season.leagueId).legs ?? 2), ...season.matches.map((m) => m.round));
 }
 
 export function customRounds(t: CustomTournament): number {
@@ -164,7 +183,7 @@ function reduceSuperCup(season: Season, action: Action, randomScore: RandomScore
     return { ...season, superPair: pair, superCup };
   }
 
-  const tie = superCupTie(season, seasonTable(getLeague(season.leagueId), season));
+  const tie = superCupTie(season, seasonTable(seasonLeague(season), season));
   if (!tie || !tie.homeId || !tie.awayId) return season;
 
   const save = (patch: Partial<Tie>): Season => {
@@ -204,7 +223,7 @@ interface LeagueData {
 function reduceLeague<T extends LeagueData>(
   data: T,
   teamIds: readonly string[],
-  legs: 1 | 2,
+  legs: number,
   action: Action,
   randomScore: RandomScore,
 ): T {
@@ -284,15 +303,73 @@ function reduceCustom(t: CustomTournament, action: Action, randomScore: RandomSc
   return t.format === 'league' ? reduceLeague(t, t.teamIds, t.legs, action, randomScore) : t;
 }
 
+/** Дограє сезон однієї країни тими самими діями, що й кнопки «Авто»; введене вручну лишається. */
+function simulateCountry(state: GameState, leagueId: string): GameState {
+  let next = reducer(state, { type: 'openCountry', leagueId });
+  const season = () => next.seasons[leagueId];
+  const act = (action: Action) => (next = reducer(next, action));
+
+  if (!season().rotation && !isLeagueComplete(seasonLeague(season()), season())) {
+    if (!season().matches.length) act({ type: 'generateSchedule' });
+    else {
+      // Частину турів складено вручну — дожеребковуємо решту.
+      for (let round = 1; round <= totalRounds(season()); round++) {
+        act({ type: 'setRound', round });
+        act({ type: 'drawRound' });
+      }
+    }
+    act({ type: 'autoScore', ids: season().matches.filter((m) => m.homeGoals === null || m.awayGoals === null).map((m) => m.id) });
+  }
+  for (const cupId of Object.keys(season().cups)) if (cupId !== 'playoff') act({ type: 'cupAutoAll', cupId });
+  const tie = superCupTie(season(), seasonTable(seasonLeague(season()), season()));
+  if (tie?.homeId && tie.awayId && countryOf(leagueId).superCup?.format === 'match') {
+    if (tie.homeGoals === null || tie.awayGoals === null) act({ type: 'superAutoScore' });
+    act({ type: 'superAutoPens' });
+  }
+  return next;
+}
+
+/** Переходить у наступний сезон дограної ліги; стики, якщо вони є, дограються. */
+function rollCountry(state: GameState, leagueId: string): GameState {
+  const season = state.seasons[leagueId];
+  if (!season || !isLeagueComplete(seasonLeague(season), season)) return state;
+  let next: GameState = { ...state, activeLeagueId: leagueId, activeCustomId: null };
+  next = reducer(next, { type: 'newSeason' });
+  if (next.seasons[leagueId].startYear === season.startYear) {
+    next = reducer(next, { type: 'cupAutoAll', cupId: 'playoff' });
+    next = reducer(next, { type: 'newSeason' });
+  }
+  return next;
+}
+
 export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
+    case 'toggleFavorite': {
+      const { countryId } = action;
+      const favorites = state.favorites.includes(countryId) ? state.favorites.filter((id) => id !== countryId) : [...state.favorites, countryId];
+      return { ...state, favorites };
+    }
+
+    case 'newEuropeanSeason': {
+      // Спершу єврокубки: квоти беруться з таблиць сезону, який щойно завершився.
+      const drawn = reducer(state, { type: 'event', id: 'ucl', op: { type: 'newEuroSeason' } });
+      if (drawn === state) return state;
+      const next = COUNTRIES.filter((c) => !state.favorites.includes(c.id)).reduce((s, c) => rollCountry(s, c.leagueId), drawn);
+      return { ...next, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
+    }
+
+    case 'simulateAll': {
+      const next = COUNTRIES.filter((c) => !state.favorites.includes(c.id)).reduce((s, c) => simulateCountry(s, c.leagueId), state);
+      return { ...next, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
+    }
+
     case 'load':
       registerCustomTeams(customTeamsOf(action.state));
       return action.state;
 
     case 'openCountry': {
       const id = action.leagueId;
-      const seasons = state.seasons[id] ? state.seasons : { ...state.seasons, [id]: createSeason(id) };
+      const seasons = state.seasons[id] ? state.seasons : { ...state.seasons, [id]: createSeason(id, undefined, undefined, state.moves) };
       return { ...state, activeLeagueId: id, activeCustomId: null, seasons };
     }
 
@@ -350,14 +427,40 @@ export function reducer(state: GameState, action: Action): GameState {
 
   const id = state.activeLeagueId;
   const season = state.seasons[id];
-  const league = getLeague(id);
+  const league = seasonLeague(season);
   const withSeason = (next: Season): GameState =>
     next === season ? state : { ...state, seasons: { ...state.seasons, [id]: next } };
 
+  const rotate = () => {
+    const drawn = drawRotation(season, seasonTable(league, season), state.moves);
+    const cups = drawn.playoff ? { ...season.cups, playoff: drawn.playoff } : season.cups;
+    return { ...season, rotation: drawn.rotation, cups };
+  };
+
+  if (action.type === 'endSeason') {
+    return !season.rotation && isLeagueComplete(league, season) ? withSeason(rotate()) : state;
+  }
+
+  if (action.type === 'cancelRotation') {
+    if (!season.rotation) return state;
+    const { playoff: _removed, ...cups } = season.cups;
+    return withSeason({ ...season, rotation: null, cups });
+  }
+
   if (action.type === 'newSeason') {
-    const summary = summarizeSeason(league, season);
+    let ending = season;
+    // Дограну лігу не можна покинути без переходів; зі стиками спершу треба їх зіграти.
+    if (!ending.rotation && isLeagueComplete(league, season)) {
+      ending = rotate();
+      if (ending.cups.playoff) return withSeason(ending);
+    }
+    const finished = finishRotation(ending, state.moves);
+    if (ending.rotation && !finished) return state;
+    const summary = summarizeSeason(league, finished ? { ...ending, rotation: finished.rotation } : ending);
+    const moves = finished?.moves ?? state.moves;
     return {
-      ...withSeason(createSeason(id, season.startYear + 1, summary ?? undefined)),
+      ...withSeason(createSeason(id, season.startYear + 1, summary ?? undefined, moves)),
+      moves,
       history: summary ? [...state.history, summary] : state.history,
     };
   }
@@ -369,5 +472,7 @@ export function reducer(state: GameState, action: Action): GameState {
     return next === cup ? state : withSeason({ ...season, cups: { ...season.cups, [cupId]: next } });
   }
   if (action.type.startsWith('super')) return withSeason(reduceSuperCup(season, action, randomScore));
-  return withSeason(reduceLeague(season, league.teamIds, 2, action, randomScore));
+  // Склади на наступний сезон уже визначені за цією таблицею — вона не змінюється.
+  if (season.rotation && action.type !== 'setRound') return state;
+  return withSeason(reduceLeague(season, season.teamIds, league.legs ?? 2, action, randomScore));
 }

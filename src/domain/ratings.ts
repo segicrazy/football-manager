@@ -1,8 +1,7 @@
 // Рейтинг ФІФА (формула Ело, чинна з 2018 року) та клубний коефіцієнт УЄФА (система 2024–2027).
-import { CLUB_POINTS, FIRST_YEAR } from '../data/coefficients';
+import { LAST_REAL_YEAR } from '../data/coefficients';
 import { clubs, nations } from '../data';
 import { EVENTS, eventDef } from '../data/events';
-import { FIFA_POINTS } from '../data/nations';
 import { winnerOf } from './cup';
 import { isGroupsDone, stageGames, stageTables, type StageDef } from './event';
 import type { EventState, GameState, RatedGame } from './types';
@@ -39,7 +38,8 @@ export function fifaDelta(
   ];
 }
 
-export const fifaPoints = (state: Pick<GameState, 'fifa'>, id: string): number => state.fifa.points[id] ?? FIFA_POINTS[id] ?? 0;
+/** Рейтинг починається з нуля й складається лише з матчів, зіграних у застосунку. */
+export const fifaPoints = (state: Pick<GameState, 'fifa'>, id: string): number => state.fifa.points[id] ?? 0;
 
 interface CountedGame {
   key: string;
@@ -79,17 +79,22 @@ export function syncFifa(event: EventState, points: Record<string, number>): { e
   const next = { ...points };
   const rated: Record<string, RatedGame> = {};
   let changed = false;
-  const of = (id: string) => next[id] ?? FIFA_POINTS[id];
+  const of = (id: string) => next[id] ?? 0;
+  /** Нижче нуля бали не опускаються; повертає зміну, яку справді застосовано. */
   const add = (id: string, delta: number) => {
-    next[id] = round2(of(id) + delta);
+    const before = of(id);
+    next[id] = Math.max(0, round2(before + delta));
+    return round2(next[id] - before);
   };
 
+  const refunds: RatedGame[] = [];
   for (const [key, old] of Object.entries(event.rated)) {
     const g = current.get(key);
-    if (g && g.homeId === old[0] && g.awayId === old[1] && g.sign === old[4]) {
-      rated[key] = old;
-      continue;
-    }
+    if (g && g.homeId === old[0] && g.awayId === old[1] && g.sign === old[4]) rated[key] = old;
+    else refunds.push(old);
+  }
+  // Повертаємо у зворотному порядку, щоб обмеження нулем не спотворювало бали.
+  for (const old of refunds.reverse()) {
     add(old[0], -old[2]);
     add(old[1], -old[3]);
     changed = true;
@@ -97,9 +102,7 @@ export function syncFifa(event: EventState, points: Record<string, number>): { e
   for (const g of games) {
     if (rated[g.key]) continue;
     const [home, away] = fifaDelta(of(g.homeId), of(g.awayId), g.importance, g, g.noLoss);
-    add(g.homeId, home);
-    add(g.awayId, away);
-    rated[g.key] = [g.homeId, g.awayId, home, away, g.sign];
+    rated[g.key] = [g.homeId, g.awayId, add(g.homeId, home), add(g.awayId, away), g.sign];
     changed = true;
   }
   return changed ? { event: { ...event, rated }, points: next } : { event, points };
@@ -111,11 +114,11 @@ const UEFA_RULES: Record<string, { place: (rank: number) => number; round: numbe
   ucl: { place: (r) => 6 + Math.max(0, 25 - r) * 0.25, round: 1.5, minimum: 0, out: [] },
   uel: { place: (r) => Math.max(0, 25 - r) * 0.25, round: 1, minimum: 3, out: [] },
   // 0.125 за місця 24–9 і 0.25 за 8–1 (разом до 4); вибулі у відборі ЛК мають фіксовані бали.
-  uecl: { place: (r) => Math.min(16, Math.max(0, 25 - r)) * 0.125 + Math.max(0, 9 - r) * 0.25, round: 0.5, minimum: 2.5, out: [1.5, 2, 2.5] },
+  uecl: { place: (r) => Math.min(16, Math.max(0, 25 - r)) * 0.125 + Math.max(0, 9 - r) * 0.25, round: 0.5, minimum: 2.5, out: [1, 1.5, 2, 2.5] },
 };
 
 /** Бали клубів за один розіграш єврокубка: перемога — 2, нічия — 1, далі бонуси. */
-export function euroPoints(event: EventState): Record<string, number> {
+export function euroPoints(event: EventState, forCountry = false): Record<string, number> {
   const rules = UEFA_RULES[event.id];
   const points: Record<string, number> = {};
   if (!rules) return points;
@@ -128,7 +131,13 @@ export function euroPoints(event: EventState): Record<string, number> {
   };
 
   const { q: qualifying, l: league, ko } = event.stages;
-  if (qualifying?.kind === 'cup' && rules.out.length) {
+  // У коефіцієнт країни йдуть і матчі кваліфікації (за половину), а клубні мінімуми — ні.
+  if (qualifying?.kind === 'cup' && forCountry) {
+    stageGames(qualifying).forEach((g) => {
+      add(g.homeId, g.homeGoals > g.awayGoals ? 1 : g.homeGoals === g.awayGoals ? 0.5 : 0);
+      add(g.awayId, g.awayGoals > g.homeGoals ? 1 : g.homeGoals === g.awayGoals ? 0.5 : 0);
+    });
+  } else if (qualifying?.kind === 'cup' && rules.out.length) {
     qualifying.cup.rounds.forEach((ties, r) =>
       ties.forEach((t) => {
         const winner = winnerOf(t);
@@ -140,7 +149,7 @@ export function euroPoints(event: EventState): Record<string, number> {
     stageGames(league).forEach((g) => results(g.homeId, g.awayId, g.homeGoals, g.awayGoals));
     if (isGroupsDone(league)) {
       stageTables(league, 'goals')[0].forEach((row, i) => {
-        points[row.teamId] = Math.max(points[row.teamId] ?? 0, rules.minimum) + rules.place(i + 1);
+        points[row.teamId] = Math.max(points[row.teamId] ?? 0, forCountry ? 0 : rules.minimum) + rules.place(i + 1);
       });
     }
   }
@@ -161,18 +170,14 @@ const EURO_IDS = EVENTS.filter((e) => e.kind === 'euro').map((e) => e.id);
 
 /** Сезон, яким закінчується п'ятирічне вікно коефіцієнта. */
 export const uefaYear = (state: GameState): number =>
-  Math.max(FIRST_YEAR + 4, ...EURO_IDS.flatMap((id) => (state.events[id] ? [state.events[id].edition] : [])));
+  Math.max(LAST_REAL_YEAR + 1, ...EURO_IDS.flatMap((id) => (state.events[id] ? [state.events[id].edition] : [])));
 
-/** Бали клубу за сезон: справжні (до 2025/26) або зароблені в застосунку. */
+/** Бали клубу за сезон — лише зароблені в застосунку. */
 export function uefaSeasons(state: GameState): Record<string, number>[] {
   const last = uefaYear(state);
   return Array.from({ length: 5 }, (_, i) => {
     const year = last - 4 + i;
     const sum: Record<string, number> = { ...state.uefa.seasons[year] };
-    for (const [id, list] of Object.entries(CLUB_POINTS)) {
-      const base = list[year - FIRST_YEAR];
-      if (base) sum[id] = (sum[id] ?? 0) + base;
-    }
     for (const eventId of EURO_IDS) {
       const event = state.events[eventId];
       if (event?.edition !== year) continue;
@@ -222,7 +227,7 @@ export function fifaRanking(state: GameState): RankingRow[] {
   return ranking(
     nations.map((t) => t.id),
     (id) => fifaPoints(state, id),
-    before && ((id) => before[id] ?? FIFA_POINTS[id]),
+    before && ((id) => before[id] ?? 0),
     strengthOf,
   );
 }

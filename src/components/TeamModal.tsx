@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { getTeam } from '../data';
 import { aggregate, winnerOf } from '../domain/cup';
+import type { Trophy } from '../domain/review';
 import type { FormGame } from '../domain/stats';
 import type { Result, StandingRow } from '../domain/standings';
 import type { Cup, GameRecord, Match, Tie } from '../domain/types';
@@ -20,6 +21,7 @@ interface Props {
   localForm?: Result[];
   /** Місце й бали в рейтингу ФІФА чи УЄФА. */
   ranking?: { label: string; rank: number; points: string; move: number };
+  trophies: Trophy[];
   strength: number;
   onStrength: (value: number | null) => void;
   /** Немає для турнірів конструктора: вони не входять до статистики. */
@@ -135,7 +137,7 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ teamId, games, rows, recent, localForm, ranking, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ teamId, games, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const team = getTeam(teamId);
   const position = rows.findIndex((r) => r.teamId === teamId) + 1;
@@ -169,6 +171,23 @@ export function TeamModal({ teamId, games, rows, recent, localForm, ranking, str
           </span>
         </p>
       )}
+
+      <section aria-label="Трофеї">
+        <h3 className="mb-1 text-sm text-slate-400">Трофеї</h3>
+        {trophies.length === 0 ? (
+          <p className="text-sm text-slate-500">Поки порожньо.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {trophies.map((t) => (
+              <li key={t.name} title={t.name} className="flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-500/30 bg-slate-800 px-2 text-xs">
+                <span className="text-lg">{t.icon}</span>
+                <span className="text-slate-300">{t.name}</span>
+                <span className="font-bold tabular-nums">×{t.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="space-y-2" aria-label="Форма">
         <div className="flex min-h-6 items-center gap-2 text-sm text-slate-400">

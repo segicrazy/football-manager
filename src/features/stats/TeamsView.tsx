@@ -46,13 +46,21 @@ const NATIONS = 'nations';
 /** Для тексту зручніше за зростанням, для чисел — за спаданням. */
 const isText = (key: SortKey) => key === 'name' || key === 'country' || key === 'league';
 
-const leagueOf = (teamId: string) => [...leagues.values()].find((l) => l.teamIds.includes(teamId));
+/** Ліга клубу з урахуванням вильотів і підвищень. */
+const leagueOf = (teamId: string, moves: Record<string, string>) => {
+  const team = getTeam(teamId);
+  const division = moves[teamId] ?? team.division;
+  const country = COUNTRIES.find((c) => c.id === team.country && c.top === division);
+  return country && leagues.get(country.leagueId);
+};
 const countryName = (teamId: string) => COUNTRIES.find((c) => c.id === getTeam(teamId).country)?.name;
 
 export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId: string) => void }) {
   const [filter, setFilter] = useState<StatsFilter>({ competition: 'all', season: 'all' });
   const [sort, setSort] = useState<{ key: SortKey; reversed: boolean }>({ key: 'name', reversed: false });
 
+  const [lower, setLower] = useState(false);
+  const [onlyPlayed, setOnlyPlayed] = useState(false);
   const [country, setCountry] = useState(() => COUNTRIES.find((c) => c.leagueId === state.activeLeagueId)?.id ?? 'all');
   // Власні команди видно разом з «усіма» або в окремій групі.
   // Збірні — окремо від клубів: «Усі країни» лишаються клубними.
@@ -61,10 +69,14 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
       ? nations
       : CONFEDERATIONS.some((c) => c.id === country)
         ? nations.filter((t) => t.confederation === country)
-        : [...clubs, ...statsOwnTeams(state)].filter((t) => country === 'all' || (t.country ?? 'own') === country);
+        : [...clubs, ...statsOwnTeams(state)].filter(
+            (t) => (lower || t.tier !== 3) && (country === 'all' || (t.country ?? 'own') === country),
+          );
   const ids = list.map((t) => t.id);
   const stats = computeTeamStats(state, ids, filter);
-  const rows = [...stats].map(([id, s]) => ({ team: getTeam(id), league: leagueOf(id), strength: strengthOf(state, id), stats: s }));
+  const rows = [...stats]
+    .filter(([, s]) => !onlyPlayed || s.played > 0)
+    .map(([id, s]) => ({ team: getTeam(id), league: leagueOf(id, state.moves), strength: strengthOf(state, id), stats: s }));
 
   const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.team.name.localeCompare(b.team.name, 'uk');
   // Команди без ліги йдуть у кінець.
@@ -83,7 +95,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
     return (reversed ? -main : main) || byName(a, b);
   });
 
-  const { visible, more } = usePaged(rows, `${country}:${sort.key}:${sort.reversed}`);
+  const { visible, more } = usePaged(rows, `${country}:${lower}:${onlyPlayed}:${sort.key}:${sort.reversed}`);
   const sortBy = (key: SortKey) => setSort((s) => ({ key, reversed: s.key === key ? !s.reversed : false }));
   const ascending = isText(sort.key) !== sort.reversed;
   const legacy = summaryOnlySeasons(state).length;
@@ -189,6 +201,17 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
         <button type="button" className="btn" onClick={() => setSort({ ...sort, reversed: !sort.reversed })}>
           {ascending ? '↑ За зростанням' : '↓ За спаданням'}
         </button>
+      </div>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <label className="flex min-h-10 cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-emerald-500" checked={lower} onChange={(e) => setLower(e.target.checked)} />
+          Показати нижчі ліги
+        </label>
+        <label className="flex min-h-10 cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-emerald-500" checked={onlyPlayed} onChange={(e) => setOnlyPlayed(e.target.checked)} />
+          Тільки команди з матчами
+        </label>
       </div>
 
       {legacy > 0 && (

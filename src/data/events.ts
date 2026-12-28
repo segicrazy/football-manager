@@ -4,8 +4,9 @@ import { assignThirds, drawGroups, drawLeaguePhase, seededPairs } from '../domai
 import { rankPlaced, stageTables, toMatches, type DrawContext, type EventDef, type StageDef } from '../domain/event';
 import { shuffle } from '../domain/random';
 import { generateSchedule } from '../domain/schedule';
-import type { Confederation, Cup, GroupsStage, Stage, Tiebreak, Zone } from '../domain/types';
-import { nationId, nations, SUSPENDED } from './nations';
+import type { Confederation, Cup, GroupsStage, Stage, Tiebreak, Zone, EventState } from '../domain/types';
+import { nationId, nations } from './nations';
+import uefa from './uefa.json';
 import { getTeam } from './index';
 
 const LETTERS = 'ABCDEFGHIJKL';
@@ -20,7 +21,7 @@ const byRating = (ctx: DrawContext, ids: readonly string[]) => [...ids].sort((a,
 const members = (ctx: DrawContext, conf: Confederation, except: readonly string[] = []) =>
   byRating(
     ctx,
-    nations.filter((t) => t.confederation === conf && !SUSPENDED.has(t.id) && !except.includes(t.id)).map((t) => t.id),
+    nations.filter((t) => t.confederation === conf && !except.includes(t.id)).map((t) => t.id),
   );
 
 const groupsOf = (ctx: DrawContext, id: string) => ctx.event.stages[id] as GroupsStage;
@@ -215,7 +216,8 @@ const worldCup: EventDef = {
       name: 'Європа · Ліга 2',
       needs: [],
       zones: [zone('playoff', 1, 1, 'Стикові матчі')],
-      draw: (ctx) => roundRobin(ctx, idle(ctx, 'UEFA', 'uefa1').slice(-18), 3, 1),
+      // Решта Європи після 36 команд Ліги 1.
+      draw: (ctx) => roundRobin(ctx, idle(ctx, 'UEFA', 'uefa1').slice(-(members(ctx, 'UEFA').length - 36)), 3, 1),
     }),
     qualifier({
       id: 'uefa3',
@@ -724,13 +726,34 @@ function euroPlayoff(ctx: DrawContext): Stage {
   return { kind: 'cup', cup };
 }
 
-function euroCup(
-  options: Pick<EventDef, 'id' | 'name' | 'icon'> & { main: number; pots: number; rounds: TieRound[] },
-): EventDef {
-  const { main, pots, rounds, ...rest } = options;
+/** Звідки клуби спускаються: [турнір, раунд від нуля]. Друга частина — скільки найсильніших чи слабших узяти. */
+type Source = (ctx: DrawContext) => string[];
+const from = (cup: string, round: number): Source => (ctx) => ctx.dropped(cup, round);
+/** Невдахи третього раунду ЛЧ: шість слабших ідуть у плей-оф ЛЄ, решта — одразу в її основний етап. */
+const uclThird = (part: 'playoff' | 'league'): Source => (ctx) => {
+  const all = byRating(ctx, ctx.dropped('ucl', 2));
+  return part === 'playoff' ? all.slice(-6) : all.slice(0, -6);
+};
+
+interface EuroOptions {
+  id: string;
+  name: string;
+  icon: string;
+  main: number;
+  pots: number;
+  /** Нові учасники кожного раунду кваліфікації. */
+  newcomers: number[];
+  /** Пар у кожному раунді. */
+  ties: number[];
+  /** Хто спускається з інших турнірів у раунди кваліфікації та в основний етап. */
+  joins?: Source[][];
+  toLeague?: Source[];
+  external?: [string, string][];
+}
+
+function euroCup({ main, pots, newcomers, ties, joins = [], toLeague = [], external, ...rest }: EuroOptions): EventDef {
   const games = pots === 4 ? 8 : 6;
-  // Клуби вищого рейтингу вступають пізніше.
-  const newcomers = rounds.map((r, i) => 2 * r.size - (i ? rounds[i - 1].size : 0));
+  const names = ['1-й раунд', '2-й раунд', '3-й раунд', PLAYOFF_ROUND];
   return {
     ...rest,
     kind: 'euro',
@@ -739,15 +762,27 @@ function euroCup(
     cycle: 1,
     finalStage: 'ko',
     entrySizes: { main, qualifying: newcomers.reduce((a, b) => a + b, 0) },
+    preset: (edition) => (edition === 2026 ? startingDraw(rest.id as 'ucl') : null),
     stages: [
       {
         id: 'q',
         name: 'Кваліфікація',
         section: 'qualifying',
         needs: [],
+        external,
         draw: (ctx) => {
-          const queue = byRating(ctx, ctx.event.entries!.qualifying).reverse();
-          return knockoutQualifier(ctx, rounds.map((r, i) => ({ ...r, entrants: queue.splice(0, newcomers[i]) })));
+          const { qualifying, ordered } = ctx.event.entries!;
+          // Розстановка за регламентом уже впорядкована за раундами; інакше спершу вступають слабші.
+          const queue = ordered ? [...qualifying] : byRating(ctx, qualifying).reverse();
+          return knockoutQualifier(
+            ctx,
+            ties.map((size, i) => ({
+              name: names[i],
+              size,
+              legs: 2 as const,
+              entrants: [...queue.splice(0, newcomers[i]), ...(joins[i] ?? []).flatMap((source) => source(ctx))],
+            })),
+          );
         },
       },
       {
@@ -762,14 +797,27 @@ function euroCup(
           zone('relegation', 25, 36, 'Виліт'),
         ],
         draw: (ctx) => {
-          const { main: direct, withQualifying } = ctx.event.entries!;
-          const ids = byRating(ctx, [...direct, ...(withQualifying ? winners(ctx, 'q') : [])]);
+          const { main: direct, withQualifying, ordered } = ctx.event.entries!;
+          const all = withQualifying ? [...direct, ...winners(ctx, 'q'), ...toLeague.flatMap((source) => source(ctx))].slice(0, 36) : direct;
+          // Реальні кошики першого сезону задано порядком учасників.
+          const ids = !withQualifying && ordered ? [...all] : byRating(ctx, all);
           const matches = toMatches(drawLeaguePhase(ids, pots, (id) => getTeam(id).country ?? id, ctx.rng));
           return { kind: 'groups', groups: [ids], matches, round: 1 };
         },
       },
       { id: 'ko', name: 'Плей-оф', section: 'finals', needs: ['l'], draw: euroPlayoff },
     ],
+  };
+}
+
+/** Реальний жереб основного етапу 2026/27: кошики та всі тури. */
+function startingDraw(id: keyof typeof uefa.euro): Pick<EventState, 'entries' | 'stages'> {
+  const { teams: ids, games } = uefa.euro[id];
+  const rounds: [string, string][][] = [];
+  for (const [day, home, away] of games) (rounds[day - 1] ??= []).push([ids[home], ids[away]]);
+  return {
+    entries: { main: [...ids], qualifying: [], withQualifying: false, ordered: true },
+    stages: { l: { kind: 'groups', groups: [[...ids]], matches: toMatches(rounds), round: 1 } },
   };
 }
 
@@ -783,33 +831,31 @@ export const EVENTS: readonly EventDef[] = [
   afcon,
   asianCup,
   ofcCup,
+  euroCup({ id: 'ucl', name: 'Ліга чемпіонів', icon: '⭐', main: 29, pots: 4, newcomers: [30, 15, 5, 4], ties: [15, 15, 10, 7] }),
   euroCup({
-    id: 'ucl',
-    name: 'Ліга чемпіонів',
-    icon: '⭐',
-    main: 29,
+    id: 'uel',
+    name: 'Ліга Європи',
+    icon: '🟠',
+    main: 13,
     pots: 4,
-    rounds: [
-      { name: '1-й раунд', size: 7, legs: 2 },
-      { name: '2-й раунд', size: 7, legs: 2 },
-      { name: '3-й раунд', size: 7, legs: 2 },
-      { name: PLAYOFF_ROUND, size: 7, legs: 2 },
-    ],
+    newcomers: [18, 7, 3, 5],
+    ties: [9, 8, 13, 12],
+    external: [['ucl', 'q']],
+    joins: [[], [], [from('ucl', 1)], [uclThird('playoff')]],
+    toLeague: [uclThird('league'), from('ucl', 3)],
   }),
-  ...[
-    { id: 'uel', name: 'Ліга Європи', icon: '🟠', pots: 4 },
-    { id: 'uecl', name: 'Ліга конференцій', icon: '🟢', pots: 6 },
-  ].map((options) =>
-    euroCup({
-      ...options,
-      main: 24,
-      rounds: [
-        { name: '2-й раунд', size: 12, legs: 2 },
-        { name: '3-й раунд', size: 12, legs: 2 },
-        { name: PLAYOFF_ROUND, size: 12, legs: 2 },
-      ],
-    }),
-  ),
+  euroCup({
+    id: 'uecl',
+    name: 'Ліга конференцій',
+    icon: '🟢',
+    main: 0,
+    pots: 6,
+    newcomers: [52, 54, 0, 5],
+    ties: [26, 52, 30, 24],
+    external: [['ucl', 'q'], ['uel', 'q']],
+    joins: [[], [from('ucl', 0), from('uel', 0)], [from('uel', 1)], [from('uel', 2)]],
+    toLeague: [from('uel', 3)],
+  }),
 ];
 
 const byId = new Map(EVENTS.map((e) => [e.id, e]));

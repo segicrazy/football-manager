@@ -14,14 +14,18 @@ interface Props {
   /** Клуб → єврокубок, де він уже грає. */
   elsewhere: Map<string, string>;
   onChange: (entries: EuroEntries) => void;
+  /** Заповнює всі три єврокубки за підсумками ліг. */
+  onFromLeagues: () => void;
+  /** Країни без дограного сезону — для них клуби буде взято за силою. */
+  estimated: string[];
 }
 
 type Part = 'main' | 'qualifying';
 const PART: Record<Part, string> = { main: 'Основний етап', qualifying: 'Кваліфікація' };
 
 /** Ручний вибір учасників єврокубка з наявних клубів. */
-export function EuroSetup({ def, entries, rating, elsewhere, onChange }: Props) {
-  const [chosenPart, setPart] = useState<Part>('main');
+export function EuroSetup({ def, entries, rating, elsewhere, onChange, onFromLeagues, estimated }: Props) {
+  const [chosenPart, setPart] = useState<Part>(def.entrySizes!.main ? 'main' : 'qualifying');
   const [country, setCountry] = useState('all');
   const [search, setSearch] = useState('');
   const part = entries.withQualifying ? chosenPart : 'main';
@@ -33,7 +37,7 @@ export function EuroSetup({ def, entries, rating, elsewhere, onChange }: Props) 
   const options = useMemo(
     () =>
       clubs
-        .filter((t) => (country === 'all' || t.country === country) && t.name.toLowerCase().includes(query))
+        .filter((t) => t.tier !== 3 && (country === 'all' || t.country === country) && t.name.toLowerCase().includes(query))
         .sort((a, b) => rating(b.id) - rating(a.id)),
     [country, query, rating],
   );
@@ -47,15 +51,15 @@ export function EuroSetup({ def, entries, rating, elsewhere, onChange }: Props) 
   /** Добирає вільні місця: обране вручну лишається. */
   const fill = (order: (ids: string[]) => string[]) => {
     const taken = new Set([...entries.main, ...entries.qualifying]);
-    const queue = order(clubs.map((t) => t.id).filter((id) => !taken.has(id) && !elsewhere.has(id)));
+    const queue = order(clubs.filter((t) => t.tier !== 3).map((t) => t.id).filter((id) => !taken.has(id) && !elsewhere.has(id)));
     const main = [...entries.main, ...queue.splice(0, sizes.main - entries.main.length)];
     const qualifying = [...entries.qualifying, ...queue.splice(0, sizes.qualifying - entries.qualifying.length)];
-    onChange({ ...entries, main, qualifying });
+    onChange({ ...entries, main, qualifying, ordered: false });
   };
 
   const switchMode = (withQualifying: boolean) => {
     const next = entrySizes(def, { ...entries, withQualifying });
-    onChange({ main: entries.main.slice(0, next.main), qualifying: entries.qualifying.slice(0, next.qualifying), withQualifying });
+    onChange({ main: entries.main.slice(0, next.main), qualifying: entries.qualifying.slice(0, next.qualifying), withQualifying, ordered: false });
   };
 
   const count = entries.main.length + entries.qualifying.length;
@@ -69,11 +73,21 @@ export function EuroSetup({ def, entries, rating, elsewhere, onChange }: Props) 
           <span className="block font-semibold">З кваліфікацією</span>
           <span className="block text-xs text-slate-400">
             {entries.withQualifying
-              ? `${sizes.main} клубів одразу в основному етапі, ще ${sizes.qualifying} грають у кваліфікації`
+              ? `Одразу в основному етапі: ${sizes.main}, вступають у кваліфікації: ${sizes.qualifying}. Решту місць займають клуби, що вибули з вищого турніру. Перемикач спільний для трьох єврокубків.`
               : 'Усі 36 клубів одразу в основному етапі'}
           </span>
         </span>
       </label>
+
+      <div className="space-y-1">
+        <button type="button" className="btn btn-primary w-full" onClick={onFromLeagues}>
+          📋 Заповнити за підсумками ліг
+        </button>
+        <p className="text-xs text-slate-400">
+          Заповнює всі три єврокубки за квотами країн. Місця країн, яких немає в застосунку, дістаються наступним клубам за таблицями.
+          {estimated.length > 0 && ` Без дограного сезону (клуби за силою): ${estimated.join(', ')}.`}
+        </p>
+      </div>
 
       <div className="grid grid-cols-2 gap-2">
         <button type="button" className="btn btn-primary" disabled={count === total} onClick={() => fill((ids) => shuffle(ids))}>

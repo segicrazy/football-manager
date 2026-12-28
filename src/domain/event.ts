@@ -11,6 +11,8 @@ export interface DrawContext {
   /** Рейтинг для посіву: ФІФА для збірних, коефіцієнт УЄФА для клубів. */
   rating: (id: string) => number;
   rng: Rng;
+  /** Вибулі з раунду кваліфікації іншого єврокубка того самого сезону. */
+  dropped: (eventId: string, round: number) => string[];
 }
 
 export interface StageDef {
@@ -19,6 +21,8 @@ export interface StageDef {
   section: 'qualifying' | 'finals';
   /** Етапи, які треба дограти до жеребкування цього. */
   needs: string[];
+  /** Етапи інших турнірів, з яких сюди приходять клуби: [турнір, етап]. */
+  external?: [string, string][];
   draw: (ctx: DrawContext) => Stage;
   /** Зони таблиці — що дає місце в групі. */
   zones?: Zone[];
@@ -48,6 +52,8 @@ export interface EventDef {
   fieldByRating?: (ctx: DrawContext) => string[];
   /** Єврокубки: скільки клубів потрібно в основному етапі та кваліфікації. */
   entrySizes?: { main: number; qualifying: number };
+  /** Готовий стан розіграшу з реальним жеребом; null — звичайний порожній. */
+  preset?: (edition: number) => Pick<EventState, 'entries' | 'stages'> | null;
 }
 
 export const categoryOf = (def: EventDef): Category => (def.kind === 'euro' ? 'clubs' : 'national');
@@ -61,6 +67,7 @@ export const createEvent = (def: EventDef, edition = def.firstEdition): EventSta
   field: null,
   entries: def.kind === 'euro' ? emptyEntries() : null,
   rated: {},
+  ...def.preset?.(edition),
 });
 
 /** Потрібна кількість клубів з урахуванням режиму без кваліфікації. */

@@ -56,11 +56,16 @@ describe('top European leagues', () => {
       state = run(state, { type: 'cupAutoAll', cupId: def.id });
       expect(cupWinner(season().cups[def.id]), def.id).not.toBeNull();
     }
-    if (country.superCup.format === 'four') state = run(state, { type: 'cupAutoAll', cupId: country.superCup.id });
-    else state = run(state, { type: 'superAutoScore' }, { type: 'superAutoPens' });
+    const { superCup } = country;
+    if (superCup?.format === 'four') state = run(state, { type: 'cupAutoAll', cupId: superCup.id });
+    else if (superCup) state = run(state, { type: 'superAutoScore' }, { type: 'superAutoPens' });
+    // Зі стиковими матчами перший «новий сезон» лише проводить жереб переходів.
+    state = run(state, { type: 'endSeason' });
+    if (season().cups.playoff) state = run(state, { type: 'cupAutoAll', cupId: 'playoff' });
     roundTrip(state);
     state = run(state, { type: 'newSeason' });
-    expect(state.history[0].superCup?.winnerId).toBeTruthy();
+    if (superCup) expect(state.history[0].superCup?.winnerId).toBeTruthy();
+    expect(season().teamIds).toHaveLength(getLeague(leagueId).teamIds.length);
     expect(season().startYear).toBe(2027);
     roundTrip(state);
   });

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { Ask } from '../../components/ask';
 import { MatchCard } from '../../components/MatchCard';
+import { getTeam } from '../../data';
+import { featuredMatch } from '../../domain/review';
 import { StandingsTable, ZoneLegend } from '../../components/StandingsTable';
 import { isGroupsDone, stageRounds, stageTables, type StageDef } from '../../domain/event';
-import { teamForms } from '../../domain/standings';
 import type { GroupsStage } from '../../domain/types';
 import type { EventOp } from '../../state/events';
 
@@ -26,11 +27,11 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
   const rounds = stageRounds(stage);
   const { round } = stage;
   const tables = stageTables(stage, def.tiebreak);
-  const forms = teamForms(stage.matches);
   const shown = stage.groups.map((ids, i) => ({ ids: new Set(ids), i })).filter(({ i }) => group < 0 || group === i);
   const roundMatches = stage.matches.filter((m) => m.round === round);
   const inRound = shown.map(({ ids, i }) => ({ i, matches: roundMatches.filter((m) => ids.has(m.homeId)) }));
   const unscored = roundMatches.filter((m) => m.homeGoals === null && m.awayGoals === null);
+  const featured = featuredMatch(roundMatches, (id) => getTeam(id).strength);
   const go = (value: number) => run({ type: 'setRound', stage: def.id, round: value });
 
   return (
@@ -97,6 +98,7 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
                     <MatchCard
                       key={m.id}
                       match={m}
+                      featured={m.id === featured}
                       locked={locked}
                       onScore={(side, goals) => run({ type: 'score', stage: def.id, id: m.id, side, goals })}
                       onAuto={() => run({ type: 'autoScore', stage: def.id, ids: [m.id] })}
@@ -126,7 +128,6 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
               zones={def.zones}
               title={many ? groupName(i) : undefined}
               legend={false}
-              formOf={(id) => forms.get(id) ?? []}
               onTeam={onTeam}
             />
           ))}

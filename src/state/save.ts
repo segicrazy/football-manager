@@ -3,19 +3,22 @@ import { leagues, registerCustomTeams, teams } from '../data';
 import { countryOf } from '../data/countries';
 import { eventDef, isEventId } from '../data/events';
 import { MAX_TEAMS, MIN_TEAMS } from '../domain/custom';
+import { squadOf } from '../domain/rotation';
+import { syncFifa } from '../domain/ratings';
 import { scheduleId } from '../domain/schedule';
 import type { CustomTournament, EventState, EventSummary, GameRecord, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { customTeamsOf, initialState } from './reducer';
 import { idbStore, localStore, type Store } from './storage';
 
 const APP = 'football-manager';
-/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. 6: турніри збірних, єврокубки, рейтинги, стислі архіви. */
-const VERSION = 6;
+/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. 6: турніри збірних, єврокубки, рейтинги, стислі архіви. 7: склади ліг за сезонами, переходи між дивізіонами, рейтинги з нуля. 8: усі асоціації УЄФА, обране, стислі матчі сезонів, реальний жереб єврокубків 2026/27. */
+const VERSION = 8;
 const STORAGE_KEY = `${APP}:save`;
 
 export function serialize(state: GameState, indent = 2): string {
   const packed = {
     ...state,
+    seasons: Object.fromEntries(Object.entries(state.seasons).map(([id, s]) => [id, packMatches(s, s.teamIds)])),
     customs: state.customs.map((t) => packMatches(t, t.teamIds)),
     history: state.history.map(packGames),
     events: Object.fromEntries(Object.entries(state.events).map(([id, e]) => [id, mapGroupStages(e, (s) => packMatches(s, (s.groups as string[][]).flat()))])),
@@ -193,10 +196,12 @@ function isCustom(v: unknown): v is CustomTournament {
   );
 }
 
+const isRotation = (v: unknown) => v === null || (isObject(v) && isTeamList(v.relegated) && isTeamList(v.promoted));
+
 /** Усі сітки сезону: кубки країни та Суперкубок чотирьох. */
 function cupIds(leagueId: string): string[] {
   const { cups, superCup } = countryOf(leagueId);
-  return [...cups.map((c) => c.id), ...(superCup.format === 'four' ? [superCup.id] : [])];
+  return [...cups.map((c) => c.id), ...(superCup?.format === 'four' ? [superCup.id] : [])];
 }
 
 function isSeason(v: unknown, leagueId: string): v is Season {
@@ -208,7 +213,10 @@ function isSeason(v: unknown, leagueId: string): v is Season {
     isRound(v.currentRound) &&
     Array.isArray(v.matches) &&
     v.matches.every(isMatch) &&
+    isTeamList(v.teamIds) &&
+    isRotation(v.rotation) &&
     isObject(v.cups) &&
+    (v.cups.playoff === undefined || isCup(v.cups.playoff)) &&
     cupIds(leagueId).every((id) => isCup((v.cups as Obj)[id])) &&
     (v.superCup === null || isTie(v.superCup)) &&
     (v.superPair === null || isPair(v.superPair)) &&
@@ -279,6 +287,7 @@ const hasRatings = (state: Obj) => {
     typeof fifa.mark === 'string' &&
     isObject(uefa) &&
     isObject(uefa.seasons) &&
+    isObject(uefa.countries) &&
     Object.values(uefa.seasons).every(isPoints) &&
     (uefa.before === null || isPoints(uefa.before)) &&
     typeof uefa.mark === 'string'
@@ -312,7 +321,7 @@ function migrateV3(state: unknown): unknown {
       if (!isObject(s) || !leagues.has(id)) return [id, s];
       const { cup, ...rest } = s;
       const [def] = countryOf(id).cups;
-      const fresh = def.create();
+      const fresh = def.create({ squad: (division) => squadOf({}, division) });
       // Порожній rounds лишає версія 1: там кубка ще не було.
       const rounds = isObject(cup) && Array.isArray(cup.rounds) && cup.rounds.length ? cup.rounds : fresh.rounds;
       return [id, { ...rest, cups: { [def.id]: { ...fresh, rounds } }, superAuto: null }];
@@ -335,6 +344,39 @@ function migrateV5(state: unknown): unknown {
   return { ...state, events, eventHistory, fifa, uefa };
 }
 
+/** Версія 6 → 7: склад ліги зберігається в сезоні; рейтинг ФІФА рахується з нуля з уже зіграних матчів. */
+function migrateV6(state: unknown): unknown {
+  if (!isObject(state) || !isObject(state.seasons) || !isObject(state.uefa)) return state;
+  const seasons = Object.fromEntries(
+    Object.entries(state.seasons).map(([id, s]) => [id, isObject(s) && leagues.has(id) ? { ...s, teamIds: leagues.get(id)!.teamIds, rotation: null } : s]),
+  );
+  const events = isObject(state.events)
+    ? Object.fromEntries(Object.entries(state.events).map(([id, e]) => [id, isObject(e) ? { ...e, rated: {} } : e]))
+    : state.events;
+  return { ...state, seasons, events, moves: {}, fifa: { points: {}, before: null, mark: '' }, uefa: { ...state.uefa, countries: {}, before: null, mark: '' } };
+}
+
+/** Чи введено в етапі хоч один рахунок. */
+const hasScore = (stage: unknown) => {
+  if (!isObject(stage)) return false;
+  const games = isObject(stage.cup) ? (stage.cup.rounds as unknown[]).flat() : (stage.matches as unknown[]);
+  return Array.isArray(games) && games.some((g) => (Array.isArray(g) ? g[3] !== null : isObject(g) && g.homeGoals !== null));
+};
+
+/**
+ * Версія 7 → 8: з'явилося обране, а квоти єврокубків змінилися. Нерозпочаті розіграші прибираються,
+ * щоб 2026/27 отримав реальний жереб; розпочаті лишаються як є.
+ */
+function migrateV7(state: unknown): unknown {
+  if (!isObject(state) || !isObject(state.events)) return state;
+  const events = Object.entries(state.events).flatMap(([id, e]) => {
+    if (!isEventId(id) || eventDef(id).kind !== 'euro' || !isObject(e) || !isObject(e.stages)) return [[id, e]];
+    if (Object.values(e.stages).some(hasScore)) return [[id, e]];
+    return e.edition === 2026 ? [] : [[id, { ...e, stages: {}, entries: { main: [], qualifying: [], withQualifying: true } }]];
+  });
+  return { ...state, events: Object.fromEntries(events), favorites: [] };
+}
+
 /** Розбирає сейв; кидає Error із зрозумілим текстом, якщо файл не підходить. */
 export function deserialize(text: string): GameState {
   let data: unknown;
@@ -344,7 +386,7 @@ export function deserialize(text: string): GameState {
     throw new Error('Файл не є коректним JSON.');
   }
   if (!isObject(data) || data.app !== APP) throw new Error('Це не сейв футбольного менеджера.');
-  if (![1, 2, 3, 4, 5, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  if (![1, 2, 3, 4, 5, 6, 7, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
   const version = data.version as number;
   let state = data.state;
   if (version === 1) state = migrateV1(state);
@@ -352,6 +394,11 @@ export function deserialize(text: string): GameState {
   if (version <= 3) state = migrateV3(state);
   if (version <= 4) state = migrateV4(state);
   if (version <= 5) state = migrateV5(state);
+  if (version <= 6) state = migrateV6(state);
+  if (version <= 7) state = migrateV7(state);
+  if (isObject(state) && isObject(state.seasons)) {
+    state = { ...state, seasons: Object.fromEntries(Object.entries(state.seasons).map(([id, s]) => [id, unpackMatches(s)])) };
+  }
   if (isObject(state) && Array.isArray(state.customs)) state = { ...state, customs: state.customs.map((t) => unpackMatches(t)) };
   if (isObject(state) && Array.isArray(state.history)) state = { ...state, history: state.history.map(unpackGames) };
   if (isObject(state) && Array.isArray(state.eventHistory)) state = { ...state, eventHistory: state.eventHistory.map(unpackGames) };
@@ -384,13 +431,31 @@ export function deserialize(text: string): GameState {
     !state.eventHistory.every(isEventSummary) ||
     !hasRatings(state) ||
     !isObject(state.strengths) ||
+    !Array.isArray(state.favorites) ||
+    !state.favorites.every((id) => typeof id === 'string') ||
+    !isObject(state.moves) ||
+    !Object.entries(state.moves).every(([id, division]) => teams.has(id) && typeof division === 'string') ||
     !Object.entries(state.strengths).every(
       ([id, v]) => isTeam(id) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100,
     )
   ) {
     throw new Error('Сейв пошкоджений або містить невідомі команди.');
   }
-  return state as unknown as GameState;
+  // Рейтинг ФІФА старих сейвів перераховується з нуля за матчами поточних турнірів.
+  return version <= 6 ? rerate(state as unknown as GameState) : (state as unknown as GameState);
+}
+
+function rerate(state: GameState): GameState {
+  let points: Record<string, number> = {};
+  const events = Object.fromEntries(
+    Object.entries(state.events).map(([id, event]) => {
+      if (eventDef(id).kind !== 'national') return [id, event];
+      const synced = syncFifa(event, points);
+      points = synced.points;
+      return [id, synced.event];
+    }),
+  );
+  return { ...state, events, fifa: { points, before: null, mark: '' } };
 }
 
 /** Позначка в localStorage: сейв уже живе в IndexedDB. */

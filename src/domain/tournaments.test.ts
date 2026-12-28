@@ -147,7 +147,7 @@ describe('super cup and archive', () => {
     const before = season(state);
     const table = seasonTable(league, before);
     const tie = superCupTie(before, table)!;
-    state = run(state, { type: 'newSeason' });
+    state = run(state, { type: 'endSeason' }, { type: 'cupAutoAll', cupId: 'playoff' }, { type: 'newSeason' });
 
     expect(state.history).toHaveLength(1);
     expect(state.history[0]).toMatchObject({

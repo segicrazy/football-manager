@@ -96,7 +96,7 @@ describe('state and saves', () => {
     expect(deserialize(serialize(state))).toEqual(state);
     expect(() => deserialize('oops')).toThrow();
     expect(() => deserialize('{"app":"other"}')).toThrow();
-    expect(() => deserialize(serialize(state).replace(/"homeId": "[a-z-]+"/, '"homeId": "nobody"'))).toThrow();
+    expect(() => deserialize(serialize(state).replace(/"teamIds":\s*\[\s*"[a-z0-9-]+"/, '"teamIds": ["nobody"'))).toThrow();
     expect(() => deserialize(serialize({ ...state, activeLeagueId: 'toString' }))).toThrow();
   });
 });
