@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type Dispatch } from 'react';
+import { Modal } from '../../components/Modal';
+import type { Action } from '../../state/reducer';
 import { StandingsTable } from '../../components/StandingsTable';
 import { EventIcon } from '../../components/EventIcon';
 import { TeamCrest } from '../../components/TeamCrest';
@@ -8,7 +10,7 @@ import { eventDef } from '../../data/events';
 import { editionLabel } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
 import { firstChampions, records } from '../../domain/records';
-import type { GameState } from '../../domain/types';
+import type { GameState, SeasonSummary } from '../../domain/types';
 
 function Winner({ title, teamId }: { title: string; teamId: string | null }) {
   return (
@@ -61,8 +63,39 @@ function RecordBook({ state }: { state: GameState }) {
   );
 }
 
-export function HistoryScreen({ state }: { state: GameState }) {
+/** Підтвердження видалення сезону з архіву. */
+function DeleteSeason({ season, dispatch, onClose }: { season: SeasonSummary; dispatch: Dispatch<Action>; onClose: () => void }) {
+  const [rewind, setRewind] = useState(false);
+  const { leagueId, startYear: year } = season;
+  return (
+    <Modal title="Видалити сезон" onClose={onClose}>
+      <p className="text-sm">
+        {countryOf(leagueId).name} · сезон {seasonLabel(year)} зникне з Історії разом із трофеями та рекордами. Інші ліги не зміняться.
+      </p>
+      <label className="card flex min-h-12 cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+        <input type="checkbox" className="size-5 shrink-0 accent-emerald-500" checked={rewind} onChange={(e) => setRewind(e.target.checked)} />
+        Повернути лігу на сезон {seasonLabel(year)} і почати його заново (пізніші сезони теж зникнуть)
+      </label>
+      <button
+        type="button"
+        className="btn w-full !border-rose-500 !bg-rose-900"
+        onClick={() => {
+          dispatch({ type: rewind ? 'rewindLeague' : 'deleteSeason', leagueId, year });
+          onClose();
+        }}
+      >
+        🗑️ Видалити
+      </button>
+      <button type="button" className="btn w-full" onClick={onClose}>
+        Скасувати
+      </button>
+    </Modal>
+  );
+}
+
+export function HistoryScreen({ state, dispatch }: { state: GameState; dispatch: Dispatch<Action> }) {
   const { history, eventHistory: events } = state;
+  const [doomed, setDoomed] = useState<SeasonSummary | null>(null);
   if (history.length === 0 && events.length === 0) {
     return (
       <>
@@ -109,6 +142,9 @@ export function HistoryScreen({ state }: { state: GameState }) {
               ))}
               <Winner title="Суперкубок" teamId={s.superCup?.winnerId ?? null} />
             </div>
+            <button type="button" className="link-btn !text-rose-300" onClick={() => setDoomed(s)}>
+              🗑️ Видалити сезон
+            </button>
             <details>
               <summary className="min-h-11 cursor-pointer content-center text-sm text-emerald-400">Фінальна таблиця</summary>
               <StandingsTable rows={s.table} zones={getLeague(s.leagueId).zones} />
@@ -117,6 +153,7 @@ export function HistoryScreen({ state }: { state: GameState }) {
         );
       })}
     </ul>
+    {doomed && <DeleteSeason season={doomed} dispatch={dispatch} onClose={() => setDoomed(null)} />}
     </>
   );
 }

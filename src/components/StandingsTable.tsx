@@ -15,15 +15,15 @@ const ZONE_COLOR: Record<ZoneId, string> = {
 
 // Сталі ширини колонок і висота рядка — однакові для будь-якої кількості команд.
 const COLUMNS: { label: string; title: string; width: number; value: (r: StandingRow) => string | number }[] = [
-  { label: 'І', title: 'Ігри', width: 19, value: (r) => r.played },
-  { label: 'В', title: 'Виграші', width: 19, value: (r) => r.won },
-  { label: 'Н', title: 'Нічиї', width: 19, value: (r) => r.drawn },
-  { label: 'П', title: 'Поразки', width: 19, value: (r) => r.lost },
-  { label: 'З-П', title: 'Забиті-пропущені', width: 39, value: (r) => `${r.goalsFor}-${r.goalsAgainst}` },
-  { label: 'РМ', title: "Різниця м'ячів", width: 28, value: (r) => (r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff) },
-  { label: 'О', title: 'Очки', width: 26, value: (r) => r.points },
+  { label: 'І', title: 'Ігри', width: 18, value: (r) => r.played },
+  { label: 'В', title: 'Виграші', width: 18, value: (r) => r.won },
+  { label: 'Н', title: 'Нічиї', width: 18, value: (r) => r.drawn },
+  { label: 'П', title: 'Поразки', width: 18, value: (r) => r.lost },
+  { label: 'З-П', title: 'Забиті-пропущені', width: 38, value: (r) => `${r.goalsFor}-${r.goalsAgainst}` },
+  { label: 'РМ', title: "Різниця м'ячів", width: 26, value: (r) => (r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff) },
+  { label: 'О', title: 'Очки', width: 24, value: (r) => r.points },
 ];
-const RANK_WIDTH = 28;
+const RANK_WIDTH = 27;
 const TEAM_MIN_WIDTH = 104;
 /** Колонка «Форма» лежить за правим краєм: її відкриває горизонтальне гортання. */
 const FORM_WIDTH = 76;
@@ -94,8 +94,8 @@ export function StandingsTable({ rows, zones = [], title, legend = true, onTeam,
               const zone = zoneAt(i + 1);
               const name = (
                 <>
-                  <TeamCrest team={team} size={20} />
-                  <span className="min-w-0 truncate py-1 font-medium whitespace-nowrap">{team.short ?? team.name}</span>
+                  <TeamCrest team={team} size={26} />
+                  <span className={`min-w-0 truncate py-1 font-semibold tracking-tight whitespace-nowrap ${(team.short ?? team.name).length > 14 ? 'text-[13px]' : 'text-[15px]'}`}>{team.short ?? team.name}</span>
                 </>
               );
               // У двоетапній лізі групи розділені помітною лінією.

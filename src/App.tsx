@@ -3,7 +3,7 @@ import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
 import { StandingsTable } from './components/StandingsTable';
 import { recordGames, TeamModal, teamGames } from './components/TeamModal';
-import { getTeam, nameOf } from './data';
+import { getLeague, getTeam, nameOf } from './data';
 import { countryOf } from './data/countries';
 import { eventDef } from './data/events';
 import { customZones } from './domain/custom';
@@ -391,6 +391,23 @@ export default function App({ loaded }: { loaded: Loaded }) {
             </div>
           </div>
         )}
+        {leagueView && !custom && (
+          <button
+            type="button"
+            className="btn mx-auto mt-2 flex w-full max-w-md !text-rose-300"
+            onClick={() => {
+              const base = getLeague(league.id).startYear;
+              ask(`Скинути сезон ліги «${league.name}»? Інші ліги не зміняться.`, [
+                { label: `Стерти результати ${seasonLabel(season.startYear)}`, run: () => dispatch({ type: 'clearLeague', leagueId: league.id }) },
+                ...(season.startYear > base
+                  ? [{ label: `Почати з ${seasonLabel(base)} (пізніші сезони зникнуть з Історії)`, run: () => dispatch({ type: 'rewindLeague', leagueId: league.id, year: base }) }]
+                  : []),
+              ]);
+            }}
+          >
+            ↺ Скинути сезон цієї ліги
+          </button>
+        )}
         {tab === 'cup' &&
           (custom ? (
             custom.cup ? (
@@ -447,7 +464,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             </span>
           </button>
         )}
-        {tab === 'history' && <HistoryScreen state={state} />}
+        {tab === 'history' && <HistoryScreen state={state} dispatch={dispatch} />}
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
         {tab === 'event' && <EventScreen eventId={eventId} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>

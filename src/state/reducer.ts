@@ -1,4 +1,4 @@
-import { DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
+import { clubs, DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
 import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
 import * as cups from '../domain/cup';
@@ -24,6 +24,12 @@ export type Action =
   | { type: 'createCustom'; draft: CustomDraft }
   | { type: 'deleteCustom'; id: string }
   | { type: 'resetCustom' }
+  /** Стерти всі результати поточного сезону однієї ліги; календар лишається. */
+  | { type: 'clearLeague'; leagueId: string }
+  /** Повернути одну лігу на сезон year: він і пізніші зникають з архіву. */
+  | { type: 'rewindLeague'; leagueId: string; year: number }
+  /** Прибрати один запис архіву, не чіпаючи поточний сезон. */
+  | { type: 'deleteSeason'; leagueId: string; year: number }
   | { type: 'setCustomStats'; id: string; value: boolean }
   | { type: 'cupSetLegs'; cupId: string; round: number; legs: 1 | 2 }
   | { type: 'setRound'; round: number }
@@ -507,6 +513,50 @@ function finishCareerSeason(state: GameState): GameState {
   return { ...after, career: { ...judged, year: career.year + 1, target: careerTarget(after, career.teamId) } };
 }
 
+function clearLeague(state: GameState, leagueId: string): GameState {
+  const season = state.seasons[leagueId];
+  if (!season) return state;
+  const previous = state.history.find((s) => s.leagueId === leagueId && s.startYear === season.startYear - 1);
+  const matches = season.matches.filter((m) => !isSecondStage(m)).map((m) => ({ ...m, homeGoals: null, awayGoals: null }));
+  const fresh = { ...createSeason(leagueId, season.startYear, previous, state.moves), matches };
+  return { ...state, seasons: { ...state.seasons, [leagueId]: fresh } };
+}
+
+function rewindLeague(state: GameState, leagueId: string, year: number): GameState {
+  const gone = state.history.filter((s) => s.leagueId === leagueId && s.startYear >= year).sort((a, b) => b.startYear - a.startYear);
+  const history = state.history.filter((s) => !gone.includes(s));
+  const { id: countryId, top, second } = countryOf(leagueId);
+  const squad = clubs.filter((c) => c.country === countryId).map((c) => c.id);
+  const moves = { ...state.moves };
+  const drift = { ...state.drift };
+  if (year <= getLeague(leagueId).startYear) {
+    // Перший сезон: склади й сили — як на старті.
+    for (const id of squad) {
+      delete moves[id];
+      delete drift[id];
+    }
+  } else {
+    // Переходи між дивізіонами відкочуються від найновішого сезону.
+    const move = (id: string, division: string) => {
+      if (getTeam(id).division === division) delete moves[id];
+      else moves[id] = division;
+    };
+    for (const s of gone) {
+      s.moved?.relegated.forEach((id) => move(id, top));
+      s.moved?.promoted.forEach((id) => move(id, second));
+    }
+    const ratings = gone.at(-1)?.ratings ?? {};
+    for (const [id, rating] of Object.entries(ratings)) {
+      if (state.strengths[id] === undefined) drift[id] = rating - getTeam(id).strength;
+    }
+  }
+  const start = Math.max(year, getLeague(leagueId).startYear);
+  const previous = history.find((s) => s.leagueId === leagueId && s.startYear === start - 1);
+  const seasons = { ...state.seasons, [leagueId]: createSeason(leagueId, start, previous, moves) };
+  const career = state.career && getTeam(state.career.teamId).country === countryId ? { ...state.career, year: start } : state.career;
+  return { ...state, seasons, history, moves, drift, career };
+}
+
 export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'toggleFavorite': {
@@ -522,6 +572,15 @@ export function reducer(state: GameState, action: Action): GameState {
       const next = COUNTRIES.filter((c) => !state.favorites.includes(c.id)).reduce((s, c) => rollCountry(s, c.leagueId), drawn);
       return { ...next, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
     }
+
+    case 'clearLeague':
+      return clearLeague(state, action.leagueId);
+
+    case 'rewindLeague':
+      return rewindLeague(state, action.leagueId, action.year);
+
+    case 'deleteSeason':
+      return { ...state, history: state.history.filter((s) => !(s.leagueId === action.leagueId && s.startYear === action.year)) };
 
     case 'advanceWeek':
       return advanceWeek(state, !!action.toEnd);
