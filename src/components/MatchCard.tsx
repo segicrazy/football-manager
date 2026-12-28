@@ -24,9 +24,9 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, fea
 
   const side = (key: 'home' | 'away', teamId: string, goals: number | null, rival: number | null) => {
     const team = getTeam(teamId);
-    const tone = !played ? 'font-medium' : goals! > rival! ? 'font-bold' : goals! < rival! ? 'text-slate-400' : 'font-medium';
+    const tone = !played ? 'font-medium' : goals! > rival! ? 'font-bold text-white' : goals! < rival! ? 'text-slate-500' : 'font-medium';
     return (
-      <div className="flex h-10 items-center gap-2">
+      <div className="flex h-9 items-center gap-2">
         <button type="button" onClick={onEdit} disabled={!onEdit} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default">
           <TeamCrest team={team} size={22} />
           <span className={`truncate text-sm ${tone}`}>{team.name}</span>
@@ -37,7 +37,7 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, fea
   };
 
   return (
-    <li className={`flex items-center gap-1 py-1.5 pr-1 pl-3 ${featured ? 'rounded-xl ring-1 ring-amber-400/80 ring-inset' : ''}`}>
+    <li className={`flex items-center gap-1 py-1 pr-1 pl-3 ${featured ? 'rounded-xl ring-1 ring-amber-400/80 ring-inset' : ''}`}>
       <div className="min-w-0 flex-1 space-y-0.5">
         {featured && <span className="mt-0.5 inline-block rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">🔥 Матч туру</span>}
         {side('home', match.homeId, homeGoals, awayGoals)}
@@ -46,16 +46,16 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, fea
       {!locked && (
         <div className="flex w-10 flex-col">
           {onEdit && (
-            <button type="button" onClick={onEdit} className="icon-btn !h-10" aria-label="Змінити пару" title="Змінити пару">
+            <button type="button" onClick={onEdit} className="icon-btn !h-9" aria-label="Змінити пару" title="Змінити пару">
               ✎
             </button>
           )}
           {hasScore ? (
-            <button type="button" onClick={onClear} className="icon-btn !h-10" aria-label="Стерти рахунок" title="Стерти рахунок">
+            <button type="button" onClick={onClear} className="icon-btn !h-9" aria-label="Стерти рахунок" title="Стерти рахунок">
               ↺
             </button>
           ) : (
-            <button type="button" onClick={onAuto} className="icon-btn !h-10" aria-label="Авто-рахунок" title="Авто-рахунок">
+            <button type="button" onClick={onAuto} className="icon-btn !h-9" aria-label="Авто-рахунок" title="Авто-рахунок">
               🎲
             </button>
           )}

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { usePaged } from '../../components/ShowMore';
 import { TeamCrest } from '../../components/TeamCrest';
 import { clubs, getTeam, leagues, nations } from '../../data';
 import { COUNTRIES } from '../../data/countries';
@@ -95,7 +94,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
     return (reversed ? -main : main) || byName(a, b);
   });
 
-  const { visible, more } = usePaged(rows, `${country}:${lower}:${onlyPlayed}:${sort.key}:${sort.reversed}`);
+  const visible = rows;
   const sortBy = (key: SortKey) => setSort((s) => ({ key, reversed: s.key === key ? !s.reversed : false }));
   const ascending = isText(sort.key) !== sort.reversed;
   const legacy = summaryOnlySeasons(state).length;
@@ -264,7 +263,6 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
           </tbody>
         </table>
       </div>
-      {more}
       <p className="text-xs text-slate-500">Матч, вирішений серією пенальті, тут рахується як нічия.</p>
     </div>
   );

@@ -226,7 +226,15 @@ export const canDraw = (cup: Cup, round: number) =>
 /** Випадкове жеребкування раунду; доступне, коли відомі всі учасники. */
 export function drawCupRound(cup: Cup, round: number, rng: Rng = Math.random): Cup {
   if (!canDraw(cup, round)) return cup;
-  const pool = shuffle(roundPool(cup, round), rng);
+  let pool = shuffle(roundPool(cup, round), rng);
+  if (cup.paths) {
+    const own = new Set(cup.paths);
+    const first = pool.filter((id) => id !== null && own.has(id));
+    const rest = pool.filter((id) => id === null || !own.has(id));
+    // Непарний залишок одного шляху грає з кимось із іншого.
+    if (first.length % 2) rest.unshift(first.pop()!);
+    pool = [...first, ...rest];
+  }
   const ties = cup.rounds[round].map((t, i) => emptyTie(pool[2 * i], pool[2 * i + 1], t.legs));
   return replaceRound(cup, round, ties);
 }

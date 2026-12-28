@@ -774,7 +774,7 @@ function euroCup({ main, pots, newcomers, ties, joins = [], toLeague = [], exter
           const { qualifying, ordered } = ctx.event.entries!;
           // Розстановка за регламентом уже впорядкована за раундами; інакше спершу вступають слабші.
           const queue = ordered ? [...qualifying] : byRating(ctx, qualifying).reverse();
-          return knockoutQualifier(
+          const stage = knockoutQualifier(
             ctx,
             ties.map((size, i) => ({
               name: names[i],
@@ -783,6 +783,9 @@ function euroCup({ main, pots, newcomers, ties, joins = [], toLeague = [], exter
               entrants: [...queue.splice(0, newcomers[i]), ...(joins[i] ?? []).flatMap((source) => source(ctx))],
             })),
           );
+          const { champions } = ctx.event.entries!;
+          if (champions && stage.kind === 'cup') stage.cup.paths = champions;
+          return stage;
         },
       },
       {

@@ -2,10 +2,13 @@
 import type { League, Team, Zone, ZoneId } from '../domain/types';
 import { europeLeagues, europeTeams } from './europe';
 import { europe2Leagues, europe2Teams } from './europe2';
-import { nations } from './nations';
+import { nations as listedNations } from './nations';
+// Сили за рейтингами Elo: clubelo.com (клуби) та eloratings.net (збірні), грудень 2026.
+import strengths from './strengths.json';
 import { englandTeams } from './teams/england';
 import { ASSOCIATIONS } from './coefficients';
 import uefa from './uefa.json';
+import { FORMATS } from './formats';
 import { leaguePlaces } from '../domain/berths';
 
 const teamFiles = import.meta.glob<Team[]>('./teams/*.json', { eager: true, import: 'default' });
@@ -66,7 +69,7 @@ const addedTeams: Team[] = uefa.countries.flatMap((c) =>
 );
 
 export const leagues: ReadonlyMap<string, League> = new Map(
-  [...Object.values(leagueFiles), ...europeLeagues, ...europe2Leagues, ...addedLeagues].map((l) => [l.id, l]),
+  [...Object.values(leagueFiles), ...europeLeagues, ...europe2Leagues, ...addedLeagues].map((l) => [l.id, { ...l, ...FORMATS[l.country] }]),
 );
 
 /** Справжні логотипи є для клубів вищих ліг; решта має кольорову емблему. */
@@ -83,6 +86,10 @@ uefa.countries.forEach((c) => {
   SECOND.add(`${c.id}2`);
 });
 
+const rated = (t: Team): Team => ({ ...t, strength: (strengths as Record<string, number>)[t.id] ?? t.strength });
+
+export const nations: readonly Team[] = listedNations.map(rated);
+
 export const clubs: readonly Team[] = [
   ...Object.values(teamFiles)
     .flat()
@@ -91,12 +98,10 @@ export const clubs: readonly Team[] = [
   ...europeTeams,
   ...europe2Teams,
   ...addedTeams,
-].map((t) => ({ ...t, tier: tierOf(t.division), ...(withLogo.has(t.id) && { logo: `logos/${t.id}.webp` }) }));
+].map((t) => ({ ...rated(t), tier: tierOf(t.division), ...(withLogo.has(t.id) && { logo: `logos/${t.id}.webp` }) }));
 
 /** Клуби та збірні бази; без власних команд конструктора. */
 export const teams: ReadonlyMap<string, Team> = new Map([...clubs, ...nations].map((t) => [t.id, t]));
-
-export { nations };
 
 export const DEFAULT_LEAGUE_ID = 'ukr-premier';
 

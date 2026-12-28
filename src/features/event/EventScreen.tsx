@@ -1,5 +1,7 @@
 import { useMemo, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
+import { Celebration } from '../../components/Celebration';
+import { DrawCeremony } from '../../components/DrawCeremony';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam } from '../../data';
 import { eventDef } from '../../data/events';
@@ -19,6 +21,7 @@ import type { GameState } from '../../domain/types';
 import { clubsElsewhere, eventOf, isLockedByOthers, seedRating, waitingFor, type EventOp } from '../../state/events';
 import type { Action } from '../../state/reducer';
 import { Bracket } from '../cup/CupScreen';
+import { winnerOf } from '../../domain/cup';
 import { allocate } from '../../domain/access';
 import { EuroSetup } from './EuroSetup';
 import { GroupsView } from './GroupsView';
@@ -40,6 +43,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   const isEuro = def.kind === 'euro';
   /** null — показуємо етап, який зараз треба грати. */
   const [selected, setSelected] = useState<string | null>(null);
+  const [ceremony, setCeremony] = useState<string | null>(null);
   /** Після масової дії показуємо етап, на якому турнір зупинився. */
   const jump = (op: EventOp) => {
     dispatch({ type: 'event', id: eventId, op });
@@ -69,7 +73,12 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   const allDone = stages.every((s) => isStageDone(event.stages[s.id]));
 
   const canDraw = (s: StageDef) => canDrawStage(def, event, s) && !waitingFor(state, eventId, s.id);
-  const status = (s: StageDef) => (isStageDone(event.stages[s.id]) ? '✓' : event.stages[s.id] ? '▶' : canDraw(s) ? '○' : '🔒');
+  const dot = (s: StageDef) => (isStageDone(event.stages[s.id]) ? '🟢' : event.stages[s.id] ? '🟡' : '⚪');
+
+  const draw = (stageId: string) => {
+    jump({ type: 'draw', stage: stageId });
+    setCeremony(stageId);
+  };
 
   const undraw = (s: StageDef) => {
     const later = dependentStages(def, s.id).filter((id) => event.stages[id]);
@@ -87,24 +96,17 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         .filter((x) => isStageUsed(event, x) && !isStageDone(event.stages[x.id]));
       const source = waitingFor(state, eventId, s.id);
       return (
-        <div className="card mx-auto max-w-md space-y-3 p-5 text-center">
-          <p className="text-sm text-slate-400">
-            {!ready
-              ? 'Спершу оберіть усіх учасників.'
+        <p className="card mx-auto max-w-md p-4 text-center text-sm text-slate-400">
+          {!ready
+            ? 'Оберіть учасників'
+            : source && isStageUsed(event, s)
+              ? `Спершу: ${source}`
               : s.thirdPlaceOf
-                ? "Пара з'явиться, щойно будуть зіграні обидва півфінали."
-                : source && isStageUsed(event, s)
-                  ? `Спершу дограйте: ${source}. Звідти сюди спускаються клуби.`
-                  : waiting.length
-                  ? `Спершу дограйте: ${waiting.map((x) => x.name).join(', ')}.`
-                  : 'Учасники відомі — можна проводити жеребкування.'}
-          </p>
-          {!s.thirdPlaceOf && (
-            <button type="button" className="btn btn-primary w-full" disabled={!canDraw(s)} onClick={() => run({ type: 'draw', stage: s.id })}>
-              {s.id === 'ko' ? '🏆 Сформувати сітку' : '🔀 Провести жереб'}
-            </button>
-          )}
-        </div>
+                ? 'Чекаємо півфінали'
+                : waiting.length
+                  ? `Спершу: ${waiting.map((x) => x.name).join(', ')}`
+                  : 'Жереб ще не проведено'}
+        </p>
       );
     }
     const locked = isStageLocked(def, event, s.id) || isLockedByOthers(state, eventId, s.id);
@@ -128,7 +130,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         {isStageDone(stage) && next.id !== s.id && !isStageDone(event.stages[next.id]) && (
           <button
             type="button"
-            className="btn btn-primary mx-auto flex w-full max-w-md"
+            className="btn mx-auto flex w-full max-w-md"
             onClick={() => {
               setSelected(next.id);
               window.scrollTo({ top: 0 });
@@ -137,55 +139,98 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
             Далі: {next.name} ›
           </button>
         )}
-        {!s.thirdPlaceOf && (
-          <button type="button" className="btn mx-auto flex w-full max-w-md !text-rose-300" onClick={() => undraw(s)}>
-            ↩ Скасувати жереб етапу
-          </button>
-        )}
       </div>
     );
   };
 
+  const finals = stages.filter((s) => s.section === 'finals');
+  const last = event.stages[def.finalStage];
+  const inFinal = last?.kind === 'cup' && last.cup.rounds.slice(0, -1).every((r) => r.every((t) => winnerOf(t)));
+  const inField = finals.some((s) => event.stages[s.id]);
+  const step = winner ? 4 : inFinal ? 3 : inField ? 2 : qualified && ready && (qualifying.length > 0 || !!event.field || !isEuro) ? 1 : ready && isEuro && !started ? 1 : 0;
+
+  const blocked = !next || !!waitingFor(state, eventId, next.id);
+  const main: { label: string; run: () => void; disabled?: boolean } = winner
+    ? {
+        label: `★ Новий розіграш ${editionLabel(def, event.edition + def.cycle)}`,
+        run: () => ask(`Завершити розіграш ${editionLabel(def, event.edition)} і почати наступний? Підсумок піде в архів.`, () => jump({ type: 'newEdition' })),
+      }
+    : !isEuro && !event.field && !qualified
+      ? { label: '⚡ Провести відбір', run: () => jump({ type: 'autoQualifying' }) }
+      : !ready || blocked
+        ? { label: !ready ? 'Оберіть учасників' : '⚡ Симулювати турнір', disabled: !ready, run: () => jump({ type: 'autoAll' }) }
+        : !event.stages[next.id]
+          ? { label: next.id === 'ko' ? '🏆 Сформувати сітку' : '🔀 Провести жереб', disabled: !canDraw(next), run: () => draw(next.id) }
+          : {
+              label: '⚡ Симулювати етап',
+              run: () =>
+                jump(event.stages[next.id].kind === 'cup' ? { type: 'cup', stage: next.id, action: { type: 'cupAutoAll', cupId: next.id } } : { type: 'autoStage', stage: next.id }),
+            };
+
+  const drawn = ceremony ? event.stages[ceremony] : undefined;
+  const balls = !drawn
+    ? []
+    : drawn.kind === 'groups'
+      ? // Кулі йдуть кошиками: спершу перші сіяні всіх груп, потім другі й далі.
+        Array.from({ length: Math.max(...drawn.groups.map((g) => g.length)) }, (_, i) =>
+          drawn.groups.flatMap((g, n) => (g[i] ? [{ box: drawn.groups.length > 1 ? `Група ${'ABCDEFGHIJKL'[n] ?? n + 1}` : 'Етап ліги', teamId: g[i] }] : [])),
+        ).flat()
+      : drawn.cup.rounds[0].flatMap((t, i) => [t.homeId, t.awayId].flatMap((teamId) => (teamId ? [{ box: `Пара ${i + 1}`, teamId }] : [])));
+
+  const fill = () => {
+    const apply = () => jump({ type: 'fillByRating' });
+    if (started) ask('Взяти учасників за рейтингом? Зіграний відбір буде стерто.', apply);
+    else apply();
+  };
+  const extra = [
+    !isEuro && !event.field && !qualified && { icon: '🏅', label: 'За рейтингом', run: fill },
+    !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => jump({ type: 'autoAll' }) },
+    current && event.stages[current.id] && !current.thirdPlaceOf && { icon: '↩', label: 'Скасувати жереб', run: () => undraw(current) },
+    (started || event.field) && { icon: '↻', label: 'Заново', run: () => ask('Почати турнір заново? Жереб і результати буде стерто.', () => jump({ type: 'reset' })) },
+  ].filter((x) => !!x);
+
   return (
     <div className="space-y-3">
-      <div className="mx-auto max-w-md space-y-3">
-        <p className="text-center text-xs text-slate-400">{def.format}</p>
+      <Celebration id={`${eventId}:${event.edition}`} winner={winner} title={`${def.name} ${editionLabel(def, event.edition)}`} />
+      {ceremony && balls.length > 0 && <DrawCeremony title={`Жереб · ${def.stages.find((s) => s.id === ceremony)!.name}`} balls={balls} onClose={() => setCeremony(null)} />}
+      <div className="mx-auto max-w-md space-y-2">
+        <ol className="flex gap-1" aria-label="Етапи турніру">
+          {['Відбір', 'Жереб', 'Турнір', 'Фінал'].map((label, i) => (
+            <li
+              key={label}
+              aria-current={i === step ? 'step' : undefined}
+              className={`flex-1 border-t-4 pt-1 text-center text-[11px] font-semibold ${i < step ? 'border-emerald-700 text-slate-300' : i === step ? 'border-emerald-400 text-emerald-300' : 'border-slate-700 text-slate-500'}`}
+            >
+              {i + 1}. {label}
+            </li>
+          ))}
+        </ol>
         {winner && (
           <button type="button" className="card flex w-full items-center gap-3 p-3 text-left" onClick={() => onTeam(winner)}>
             <span className="text-2xl">🏆</span>
             <TeamCrest team={getTeam(winner)} size={40} />
             <span className="min-w-0">
               <span className="block font-bold">{getTeam(winner).name}</span>
-              <span className="block text-xs text-slate-400">
-                Переможець {editionLabel(def, event.edition)}
+              <span className="block truncate text-xs text-slate-400">
+                {editionLabel(def, event.edition)}
                 {runnerUp && ` · фіналіст: ${getTeam(runnerUp).name}`}
               </span>
             </span>
           </button>
         )}
-
-        {!isEuro && !event.field && !qualified && (
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" className="btn btn-primary" onClick={() => jump({ type: 'autoQualifying' })}>
-              ⚡ Провести відбір
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                const fill = () => jump({ type: 'fillByRating' });
-                if (started) ask('Взяти учасників за рейтингом? Зіграний відбір буде стерто, а бали за нього — повернуто.', fill);
-                else fill();
-              }}
-            >
-              🏅 Швидко заповнити
-            </button>
-            <p className="col-span-2 text-center text-xs text-slate-400">
-              «Провести відбір» автоматично дограє всі відбіркові матчі, «Швидко заповнити» бере учасників за рейтингом ФІФА. Або грайте відбір вручну нижче.
-            </p>
+        <button type="button" className="btn btn-primary w-full" disabled={main.disabled} onClick={main.run}>
+          {main.label}
+        </button>
+        {extra.length > 0 && (
+          <div className="flex gap-1">
+            {extra.map((x) => (
+              <button key={x.label} type="button" className="btn min-w-0 flex-1 flex-col !gap-0 !px-1 !py-1 text-center" onClick={x.run}>
+                <span aria-hidden="true">{x.icon}</span>
+                <span className="max-w-full truncate text-[11px] text-slate-300">{x.label}</span>
+              </button>
+            ))}
           </div>
         )}
-        {event.field && <p className="text-center text-xs text-slate-400">Учасників узято за рейтингом ФІФА, відбір пропущено.</p>}
 
         <select className="field w-full font-semibold" aria-label="Етап" value={currentId} onChange={(e) => setSelected(e.target.value)}>
           {isEuro && <option value={ENTRIES}>Учасники</option>}
@@ -196,7 +241,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
                 <optgroup key={section} label={section === 'qualifying' ? (isEuro ? 'Кваліфікація' : 'Відбір') : isEuro ? 'Турнір' : 'Фінальний турнір'}>
                   {list.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {status(s)} {s.name}
+                      {dot(s)} {s.name}
                     </option>
                   ))}
                 </optgroup>
@@ -233,42 +278,8 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
             onFromLeagues={() => run({ type: 'fillFromLeagues' })}
             estimated={allocate(state, event.edition).estimated}
           />
-          <button type="button" className="btn btn-primary sticky bottom-20 w-full lg:bottom-3" disabled={!ready || !!waitingFor(state, eventId, stages[0].id)} onClick={() => jump({ type: 'draw', stage: stages[0].id })}>
-            🔀 Провести жереб
-          </button>
-          {waitingFor(state, eventId, stages[0].id) && (
-            <p className="text-center text-xs text-slate-400">Спершу дограйте: {waitingFor(state, eventId, stages[0].id)} — або натисніть «Дограти весь турнір».</p>
-          )}
         </div>
       )}
-
-      <div className="mx-auto grid max-w-md gap-2 border-t border-slate-800 pt-3">
-        <button type="button" className="btn" disabled={allDone || !ready} onClick={() => jump({ type: 'autoAll' })}>
-          ⏩ Дограти весь турнір
-        </button>
-        {winner && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() =>
-              ask(`Завершити розіграш ${editionLabel(def, event.edition)} і почати наступний? Підсумок піде в архів, бали рейтингу збережуться.`, () =>
-                jump({ type: 'newEdition' }),
-              )
-            }
-          >
-            ★ Новий розіграш · {editionLabel(def, event.edition + def.cycle)}
-          </button>
-        )}
-        {(started || event.field) && (
-          <button
-            type="button"
-            className="btn !text-rose-300"
-            onClick={() => ask('Почати турнір заново? Жереб і результати буде стерто, а бали рейтингу за ці матчі — повернуто.', () => jump({ type: 'reset' }))}
-          >
-            ↻ Почати заново
-          </button>
-        )}
-      </div>
     </div>
   );
 }

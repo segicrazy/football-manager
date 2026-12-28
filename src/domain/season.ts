@@ -2,6 +2,7 @@
 import { getLeague, nameOf } from '../data';
 import { countryOf } from '../data/countries';
 import { cupRunnerUp, cupWinner, emptyTie, finalRound, winnerOf } from './cup';
+import { isFirstStageDone, isLegacy, isSecondStage, splitStandings } from './split';
 import { computeStandings, type StandingRow } from './standings';
 import type { Cup, GameRecord, League, Match, Season, SeasonSummary, Tie } from './types';
 
@@ -21,8 +22,13 @@ export function isScheduleComplete(teams: number, matches: readonly Match[], leg
 /** Ліга зі складом конкретного сезону. */
 export const seasonLeague = (season: Season): League => ({ ...getLeague(season.leagueId), teamIds: season.teamIds });
 
-export const isLeagueComplete = (league: League, season: Season) =>
-  isScheduleComplete(league.teamIds.length, season.matches, league.legs);
+export function isLeagueComplete(league: League, season: Season): boolean {
+  const { matches } = season;
+  const scored = (m: Match) => m.homeGoals !== null && m.awayGoals !== null;
+  if (!league.split) return isScheduleComplete(league.teamIds.length, matches, league.legs);
+  if (isLegacy(league, matches)) return matches.every(scored);
+  return isFirstStageDone(league, matches) && matches.some(isSecondStage) && matches.every((m) => !isSecondStage(m) || scored(m));
+}
 
 /**
  * Автоматичні учасники Суперкубка: чемпіон (або поточний лідер) проти володаря Кубка;
@@ -48,7 +54,9 @@ export function superCupTie(season: Season, table: StandingRow[]): Tie | null {
 }
 
 export const seasonTable = (league: League, season: Season): StandingRow[] =>
-  computeStandings(league.teamIds, season.matches, nameOf, league.tiebreak);
+  league.split && season.matches.some(isSecondStage)
+    ? splitStandings(league, season.matches, nameOf)
+    : computeStandings(league.teamIds, season.matches, nameOf, league.tiebreak);
 
 /** Зіграні матчі кубка; двоматчеве протистояння дає два записи. */
 export function cupGames(cup: Cup, cupName: string, competition: 'cup' | 'supercup' = 'cup'): GameRecord[] {
@@ -120,11 +128,11 @@ export function summarizeSeason(league: League, season: Season): SeasonSummary |
 /**
  * Перший тур, де бракує матчів або рахунків; якщо все зіграно — останній.
  */
-export function firstUnfinishedRound(teams: number, matches: readonly Match[], rounds: number): number {
-  const perRound = Math.floor(teams / 2);
+export function firstUnfinishedRound(teams: number, matches: readonly Match[], rounds: number, fullRounds = rounds): number {
   for (let round = 1; round <= rounds; round++) {
     const list = matches.filter((m) => m.round === round);
-    if (list.length < perRound || list.some((m) => m.homeGoals === null || m.awayGoals === null)) return round;
+    // У турах другого етапу пар буває менше, тому там досить, щоб вони були.
+    if (list.length < (round <= fullRounds ? Math.floor(teams / 2) : 1) || list.some((m) => m.homeGoals === null || m.awayGoals === null)) return round;
   }
   return rounds;
 }

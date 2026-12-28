@@ -6,12 +6,13 @@ import { countryDone, reviewYear } from '../../domain/review';
 import type { Action } from '../../state/reducer';
 import { COUNTRIES } from '../../data/countries';
 import { EVENTS } from '../../data/events';
-import { getLeague, getTeam } from '../../data';
-import { editionLabel, eventWinner, isStageDone, type EventDef } from '../../domain/event';
-import { firstUnfinishedRound, seasonLabel } from '../../domain/season';
+import { getLeague } from '../../data';
+import { editionLabel, eventWinner, type EventDef } from '../../domain/event';
+import { seasonLabel } from '../../domain/season';
+import { countryStatus, cupStatus, eventStatus, leagueStatus, superCupStatus, type Status } from '../../domain/status';
+import { StatusDot } from '../../components/StatusDot';
 import type { Category, CustomTournament, GameState } from '../../domain/types';
 import { eventOf } from '../../state/events';
-import { totalRounds } from '../../state/reducer';
 
 export type HomeMode = 'real' | 'custom';
 export type CountryFilter = 'top' | 'all' | 'favorites';
@@ -35,27 +36,40 @@ interface Props {
   dispatch: Dispatch<Action>;
   ask: Ask;
   onReview: (year: number) => void;
+  onCareer: () => void;
+  onCalendar: () => void;
 }
 
-function Entry({ icon, name, hint, badge, onClick }: { icon: string; name: string; hint?: string; badge?: ReactNode; onClick?: () => void }) {
+function Entry({ icon, name, status, hint, onClick }: { icon: string; name: string; status?: Status; hint?: string; onClick: () => void }) {
   return (
-    <button type="button" className="btn min-h-14 w-full !justify-start text-left" onClick={onClick} disabled={!onClick}>
-      <span className="w-8 text-center text-2xl">{icon}</span>
+    <button type="button" className="btn min-h-12 w-full !justify-start !py-1.5 text-left" onClick={onClick}>
+      <span className="w-7 text-center text-xl">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block break-words">{name}</span>
-        {hint && <span className="block text-xs font-normal text-slate-400">{hint}</span>}
-        {badge}
+        <span className="block truncate">{name}</span>
+        {status && <StatusDot status={status} />}
+        {hint && <span className="block truncate text-[11px] font-normal text-slate-400">{hint}</span>}
       </span>
-      <span aria-hidden="true" className="text-slate-500">
-        ›
-      </span>
+      <span aria-hidden="true" className="text-slate-500">›</span>
     </button>
   );
 }
 
+/** Квадратна плитка: значок і короткий підпис. */
+function Tile({ icon, label, note, disabled, onClick }: { icon: string; label: string; note?: ReactNode; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="btn min-w-0 flex-col !gap-0.5 !px-1 !py-2 text-center" disabled={disabled} onClick={onClick}>
+      <span className="text-xl leading-none">{icon}</span>
+      <span className="max-w-full truncate text-xs">{label}</span>
+      {note}
+    </button>
+  );
+}
+
+const EURO_SHORT: Record<string, string> = { ucl: 'ЛЧ', uel: 'ЛЄ', uecl: 'ЛК' };
+
 const flagOf = (name: string) => `${import.meta.env.BASE_URL}${nations.find((n) => n.name === name)!.flag}`;
 
-export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEvent, onRankings, onCustom, onDelete, onCreate, dispatch, ask, onReview }: Props) {
+export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEvent, onRankings, onCustom, onDelete, onCreate, dispatch, ask, onReview, onCareer, onCalendar }: Props) {
   const [open, setOpen] = useState<string>('');
   const [query, setQuery] = useState('');
   const { mode, category, filter = 'all' } = selection;
@@ -87,66 +101,90 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
 
   const eventEntry = (def: EventDef) => {
     const event = eventOf(state, def.id);
-    const winner = eventWinner(def, event);
-    const active = def.stages.findLast((s) => event.stages[s.id] && !isStageDone(event.stages[s.id]));
-    const progress = winner ? `🏆 ${getTeam(winner).name}` : active ? active.name : Object.keys(event.stages).length ? 'Триває' : def.format;
-    return <Entry key={def.id} icon={def.icon} name={`${def.name} ${editionLabel(def, event.edition)}`} hint={progress} onClick={() => onEvent(def.id)} />;
+    return <Entry key={def.id} icon={def.icon} name={`${def.name} ${editionLabel(def, event.edition)}`} status={eventStatus(def, event)} onClick={() => onEvent(def.id)} />;
   };
+  const done = COUNTRIES.length - pending.length;
+  const toggle = 'segmented grid-cols-2 !border-0 !bg-transparent !p-0 [&>button]:!min-h-8';
 
   return (
-    <div className="mx-auto max-w-md space-y-3 pt-1">
-      <div className="segmented grid-cols-2" aria-label="Режим гри">
-        <button type="button" aria-pressed={mode === 'real'} onClick={() => onSelect({ ...selection, mode: 'real' })}>
-          Реальні
-        </button>
-        <button type="button" aria-pressed={mode === 'custom'} onClick={() => onSelect({ ...selection, mode: 'custom' })}>
-          Конструктор
-        </button>
-      </div>
-      <div className="segmented grid-cols-2" aria-label="Тип команд">
-        <button type="button" aria-pressed={category === 'clubs'} onClick={() => onSelect({ ...selection, category: 'clubs' })}>
-          Клуби
-        </button>
-        <button type="button" aria-pressed={category === 'national'} onClick={() => onSelect({ ...selection, category: 'national' })}>
-          Збірні
-        </button>
+    <div className="mx-auto max-w-md space-y-2 pt-1">
+      <div className="card grid grid-cols-2 gap-2 p-1">
+        <div className={toggle} aria-label="Режим гри">
+          <button type="button" aria-pressed={mode === 'real'} onClick={() => onSelect({ ...selection, mode: 'real' })}>
+            Реальні
+          </button>
+          <button type="button" aria-pressed={mode === 'custom'} onClick={() => onSelect({ ...selection, mode: 'custom' })}>
+            Свої
+          </button>
+        </div>
+        <div className={toggle} aria-label="Тип команд">
+          <button type="button" aria-pressed={category === 'clubs'} onClick={() => onSelect({ ...selection, category: 'clubs' })}>
+            Клуби
+          </button>
+          <button type="button" aria-pressed={category === 'national'} onClick={() => onSelect({ ...selection, category: 'national' })}>
+            Збірні
+          </button>
+        </div>
       </div>
 
       {mode === 'real' && (
-        <Entry
-          icon="📊"
-          name="Рейтинги"
-          hint={category === 'clubs' ? 'Коефіцієнти УЄФА (клуби) і рейтинг ФІФА' : 'Рейтинг ФІФА (збірні) і коефіцієнти УЄФА'}
-          onClick={onRankings}
-        />
+        <button type="button" className="btn w-full !justify-start" onClick={onRankings}>
+          <span>📊</span>
+          <span className="flex-1 text-left">Рейтинги</span>
+          <span aria-hidden="true" className="text-slate-500">›</span>
+        </button>
       )}
 
       {mode === 'real' && category === 'clubs' && (
-        <section className="card space-y-1.5 p-2" aria-label="Єврокубки">
-          <h2 className="px-1 pt-1 font-bold">Єврокубки</h2>
-          {EVENTS.filter((e) => e.kind === 'euro').map(eventEntry)}
-          <button type="button" className="btn btn-primary w-full" disabled={!euroDone || pending.length > 0} onClick={startEuroSeason}>
-            🔄 Сформувати новий сезон єврокубків
-          </button>
-          {(!euroDone || pending.length > 0) && (
-            <p className="px-1 text-center text-xs text-slate-400">
-              Стане доступно, коли зіграно три фінали{euroDone ? ' ✓' : ''} та чемпіонати й кубки всіх країн: готово {COUNTRIES.length - pending.length} з {COUNTRIES.length}.
-              {pending.length > 0 && pending.length <= 5 && ` Лишились: ${pending.map((c) => c.name).join(', ')}.`}
-            </p>
-          )}
-          <button type="button" className="btn w-full" onClick={simulateAll}>
-            ⏩ Симулювати всі незіграні тури
-          </button>
-          {year !== null && (
-            <button type="button" className="btn w-full !text-amber-300" onClick={() => onReview(year)}>
-              📜 Підсумки сезону {seasonLabel(year)}
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn min-w-0" onClick={onCareer}>
+              <span>👔</span>
+              <span className="truncate">Моя команда</span>
             </button>
-          )}
-        </section>
+            <button type="button" className="btn min-w-0" onClick={onCalendar}>
+              <span>📅</span>
+              <span className="truncate">Календар</span>
+            </button>
+          </div>
+
+          <section className="grid grid-cols-3 gap-2" aria-label="Єврокубки">
+            {euro.map((def) => {
+              const event = eventOf(state, def.id);
+              const status = eventStatus(def, event);
+              return (
+                <button key={def.id} type="button" aria-label={`${def.name} ${editionLabel(def, event.edition)}`} className="card flex min-w-0 flex-col items-center gap-0.5 px-1 py-2 text-center active:scale-[0.97]" onClick={() => onEvent(def.id)}>
+                  <span className="text-xl leading-none">{def.icon}</span>
+                  <span className="text-sm font-bold">{EURO_SHORT[def.id]}</span>
+                  <span className="max-w-full">
+                    <StatusDot status={status} />
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+
+          <section className="card space-y-2 p-2" aria-label="Швидкі дії">
+            <div className="grid grid-cols-3 gap-2">
+              <Tile icon="⚡" label="Симулювати" onClick={simulateAll} />
+              <Tile icon="🔄" label="Новий сезон" disabled={!euroDone || pending.length > 0} onClick={startEuroSeason} />
+              <Tile icon="🏆" label="Підсумки" disabled={year === null} onClick={() => year !== null && onReview(year)} />
+            </div>
+            <div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-label="Готовність сезону" aria-valuenow={done} aria-valuemin={0} aria-valuemax={COUNTRIES.length}>
+                <div className="h-full bg-emerald-500" style={{ width: `${(done / COUNTRIES.length) * 100}%` }} />
+              </div>
+              <p className="mt-1 flex justify-between text-[11px] text-slate-400">
+                <span>{done}/{COUNTRIES.length} ліг завершено</span>
+                <span>Фінали єврокубків {euroDone ? '✓' : '…'}</span>
+              </p>
+            </div>
+          </section>
+        </>
       )}
 
       {showCountries && (
-        <div className="space-y-2">
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] -mx-3 space-y-1.5 bg-slate-950/95 px-3 py-1.5 backdrop-blur-md">
           <input className="field w-full" placeholder="Пошук країни" aria-label="Пошук країни" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="segmented grid-cols-3" aria-label="Фільтр країн">
             {(
@@ -174,7 +212,6 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
           const league = getLeague(country.leagueId);
           const season = state.seasons[country.leagueId];
           const startYear = season?.startYear ?? league.startYear;
-          const round = season ? firstUnfinishedRound(season?.teamIds.length ?? league.teamIds.length, season.matches, totalRounds(season)) : 1;
           const expanded = open === country.leagueId;
           const favorite = state.favorites.includes(country.id);
           return (
@@ -182,9 +219,12 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
               <div className="flex items-center gap-1">
               <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : country.leagueId)} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-1 text-left">
                 <img src={flagOf(country.name)} alt="" width={28} height={21} loading="lazy" className="shrink-0 rounded-[2px] ring-1 ring-white/15" />
-                <span className="flex-1">
+                <span className="min-w-0 flex-1">
                   <span className="block font-bold">{country.name}</span>
-                  <span className="block text-xs text-slate-400">Сезон {seasonLabel(startYear)}</span>
+                  <span className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="shrink-0">{seasonLabel(startYear)}</span>
+                    <StatusDot status={countryStatus(season, country.leagueId)} />
+                  </span>
                 </span>
                 <span aria-hidden="true" className="text-slate-400">
                   {expanded ? '▴' : '▾'}
@@ -203,16 +243,16 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
               {expanded && (
                 <ul className="fade-in mt-1 space-y-1.5">
                   <li>
-                    <Entry icon="⚽" name={league.name} hint={`Тур ${round}`} onClick={() => onLeague(league.id)} />
+                    <Entry icon="⚽" name={league.name} status={leagueStatus(season)} onClick={() => onLeague(league.id)} />
                   </li>
                   {country.cups.map((cup) => (
                     <li key={cup.id}>
-                      <Entry icon="🏆" name={cup.name} onClick={() => onCup(league.id, cup.id)} />
+                      <Entry icon="🏆" name={cup.name} status={cupStatus(season?.cups[cup.id])} onClick={() => onCup(league.id, cup.id)} />
                     </li>
                   ))}
                   {country.superCup && (
                     <li>
-                      <Entry icon="🥇" name={country.superCup.name} onClick={() => onCup(league.id, 'super')} />
+                      <Entry icon="🥇" name={country.superCup.name} status={superCupStatus(season, league.id)} onClick={() => onCup(league.id, 'super')} />
                     </li>
                   )}
                 </ul>
@@ -242,12 +282,7 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
                   <Entry
                     icon={t.format === 'league' ? '⚽' : '🏆'}
                     name={t.name}
-                    hint={`${t.format === 'league' ? `Ліга · кіл: ${t.legs}` : `Плей-оф · матчів у парі: ${t.legs}`} · команд: ${t.teamIds.length}`}
-                    badge={
-                      <span className={`mt-0.5 inline-block rounded-md px-1.5 text-[11px] font-semibold ${t.includeInStats ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700/60 text-slate-400'}`}>
-                        {t.includeInStats ? '📈 У статистиці' : 'Ізольований'}
-                      </span>
-                    }
+                    hint={`${t.format === 'league' ? `Ліга · кіл: ${t.legs}` : `Плей-оф · матчів у парі: ${t.legs}`} · команд: ${t.teamIds.length}${t.includeInStats ? ' · 📈' : ''}`}
                     onClick={() => onCustom(t)}
                   />
                 </div>

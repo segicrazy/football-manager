@@ -2,7 +2,6 @@ import { useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { MatchCard } from '../../components/MatchCard';
 import { PairEditor } from '../../components/PairEditor';
-import { usePaged } from '../../components/ShowMore';
 import { getTeam } from '../../data';
 import { featuredMatch } from '../../domain/review';
 import type { Match } from '../../domain/types';
@@ -27,7 +26,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
   // Наполовину введений рахунок — теж ручна робота, його не перезаписуємо.
   const unscored = matches.filter((m) => m.homeGoals === null && m.awayGoals === null);
   const featured = featuredMatch(matches, strength);
-  const { visible, more } = usePaged(matches, round);
+  const visible = matches;
   const names = free.slice(0, 12).map((id) => getTeam(id).name).join(', ') + (free.length > 12 ? ` та ще ${free.length - 12}` : '');
 
   const go = (value: number) => dispatch({ type: 'setRound', round: value });
@@ -95,7 +94,6 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
           />
         ))}
       </ul>
-      {more}
 
       {free.length === 1 && matches.length > 0 && teamIds.length % 2 === 1 && (
         <p className="text-center text-sm text-slate-400">Відпочиває: {names}</p>

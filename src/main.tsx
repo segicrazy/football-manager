@@ -4,6 +4,9 @@ import App from './App';
 import './index.css';
 import { cacheTeamImages } from './state/images';
 import { loadState } from './state/save';
+import { applyTheme } from './theme';
+
+applyTheme();
 
 const root = createRoot(document.getElementById('root')!);
 

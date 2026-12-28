@@ -3,7 +3,7 @@ import { getLeague } from '../data';
 import { countryOf } from '../data/countries';
 import { eventDef } from '../data/events';
 import { eventGames } from './event';
-import { roundCount } from './schedule';
+import { leagueRounds } from './split';
 import { cupGames, seasonGames, seasonLeague } from './season';
 import type { Result } from './standings';
 import type { Competition, CustomTournament, GameRecord, GameState, SeasonSummary } from './types';
@@ -97,7 +97,7 @@ function gameDates(state: GameState, games: readonly GameEntry[]): number[] {
   for (const s of Object.values(state.seasons)) {
     const { cups, superCup } = countryOf(s.leagueId);
     const prefix = `${s.leagueId}:${s.startYear}:`;
-    totals.set(`${prefix}league:`, roundCount(s.teamIds.length, getLeague(s.leagueId).legs ?? 2) + 1);
+    totals.set(`${prefix}league:`, leagueRounds({ ...getLeague(s.leagueId), teamIds: s.teamIds }) + 1);
     cups.forEach((c) => totals.set(`${prefix}cup:${c.tab}`, s.cups[c.id].rounds.length));
     if (superCup?.format === 'four') totals.set(`${prefix}supercup:Суперкубок`, 1000);
   }

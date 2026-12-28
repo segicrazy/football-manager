@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
-import { usePaged } from '../../components/ShowMore';
+import { Celebration } from '../../components/Celebration';
+import { DrawCeremony } from '../../components/DrawCeremony';
+import { shareImage } from '../../share';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
 import { countryOf } from '../../data/countries';
-import { canClearRound, canDraw, canSetLegs, cupWinner, hasScore, isCupDone, isLocked, roundPool, winnerOf } from '../../domain/cup';
+import { aggregate, canClearRound, canDraw, canSetLegs, cupWinner, hasScore, isCupDone, isLocked, roundPool, winnerOf } from '../../domain/cup';
 import { isLeagueComplete, superCupTie } from '../../domain/season';
 import type { StandingRow } from '../../domain/standings';
 import type { Cup, League, Season } from '../../domain/types';
@@ -84,14 +86,18 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
     return open < 0 ? cup.rounds.length - 1 : open;
   });
   const [editing, setEditing] = useState<{ round: number; slot: number } | null>(null);
+  const [ceremony, setCeremony] = useState<number | null>(null);
   const current = Math.min(round, cup.rounds.length - 1);
-  const { visible, more } = usePaged(cup.rounds[current], current);
+  const visible = cup.rounds[current];
   // Раундів буває вісім: обраний прокручуємо в межі стрічки.
   const activeTab = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const tab = activeTab.current;
     const strip = tab?.parentElement;
-    if (tab && strip) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.clientWidth) / 2;
+    if (!tab || !strip) return;
+    const a = tab.getBoundingClientRect();
+    const b = strip.getBoundingClientRect();
+    strip.scrollLeft += a.left + a.width / 2 - (b.left + b.width / 2);
   }, [current]);
   const winner = cupWinner(cup);
   // Повне дерево має сенс лише для невеликої сітки без жеребів і нових учасників.
@@ -99,7 +105,10 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
     !cup.redraw && cup.rounds.length <= 4 && cup.rounds[0].length <= 8 && cup.entrants.slice(1).every((e) => e.length === 0);
 
   const draw = (r: number) => {
-    const doDraw = () => dispatch({ type: 'cupDraw', cupId, round: r });
+    const doDraw = () => {
+      dispatch({ type: 'cupDraw', cupId, round: r });
+      setCeremony(r);
+    };
     if (!cup.rounds[r].some(hasScore)) doDraw();
     else ask(`Нове жеребкування «${cup.names[r]}» зітре рахунки цього раунду. Продовжити?`, doDraw);
   };
@@ -116,42 +125,40 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
     return ties.some((t) => t.homeId && t.awayId && !winnerOf(t));
   };
 
-  const controls = (r: number) => !readOnly && (
-    <div className="grid grid-cols-2 gap-2">
-      {!fixed && (
-        <button type="button" className="btn" disabled={!canDraw(cup, r)} onClick={() => draw(r)}>
-          🔀 Жереб
-        </button>
-      )}
-      <button
-        type="button"
-        className={`btn btn-primary ${fixed ? 'col-span-2' : ''}`}
-        disabled={!canAuto(r)}
-        onClick={() => dispatch({ type: 'cupAutoRound', cupId, round: r })}
-      >
-        🎲 Авто
-      </button>
-      <button type="button" className="btn col-span-2 !text-rose-300" disabled={!canClearRound(cup, r)} onClick={() => clear(r)}>
-        🧹 Очистити раунд
-      </button>
-      {legsChoice && cup.rounds[r].length === 2 && (
-        <div className="segmented col-span-2 grid-cols-2">
-          {([1, 2] as const).map((legs) => (
-            <button
-              key={legs}
-              type="button"
-              aria-pressed={(cup.rounds[r][0].legs ?? 1) === legs}
-              disabled={!canSetLegs(cup, r)}
-              onClick={() => dispatch({ type: 'cupSetLegs', cupId, round: r, legs })}
-              className="disabled:opacity-50"
-            >
-              {legs === 1 ? '1 матч' : '2 матчі'}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+  const tool = (icon: string, label: string, disabled: boolean, onClick: () => void, extra = '') => (
+    <button type="button" className={`btn min-w-0 flex-1 flex-col !gap-0 !px-1 !py-1 ${extra}`} disabled={disabled} onClick={onClick}>
+      <span aria-hidden="true">{icon}</span>
+      <span className="max-w-full truncate text-[11px]">{label}</span>
+    </button>
   );
+
+  const controls = (r: number) =>
+    !readOnly && (
+      <div className="space-y-1">
+        <div className="flex gap-1">
+          {!fixed && tool('🔀', 'Жереб', !canDraw(cup, r), () => draw(r))}
+          {tool('🎲', 'Авто', !canAuto(r), () => dispatch({ type: 'cupAutoRound', cupId, round: r }), stage ? '' : 'btn-primary')}
+          {tool('🧹', 'Очистити', !canClearRound(cup, r), () => clear(r))}
+          {tool('⏩', 'Дограти все', isCupDone(cup), () => dispatch({ type: 'cupAutoAll', cupId }))}
+        </div>
+        {legsChoice && cup.rounds[r].length === 2 && (
+          <div className="segmented grid-cols-2">
+            {([1, 2] as const).map((legs) => (
+              <button
+                key={legs}
+                type="button"
+                aria-pressed={(cup.rounds[r][0].legs ?? 1) === legs}
+                disabled={!canSetLegs(cup, r)}
+                onClick={() => dispatch({ type: 'cupSetLegs', cupId, round: r, legs })}
+                className="!min-h-8 disabled:opacity-50"
+              >
+                {legs === 1 ? '1 матч' : '2 матчі'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
 
   const card = (r: number, slot: number) => (
     <TieCard
@@ -170,7 +177,7 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
 
   return (
     <section aria-label={name} className="space-y-3">
-      {winner && (
+      {winner && !stage && (
         <div className="card card-played mx-auto flex max-w-md items-center justify-center gap-3 p-3">
           <span className="text-2xl">🏆</span>
           <TeamCrest team={getTeam(winner)} size={40} />
@@ -178,18 +185,7 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
         </div>
       )}
 
-      {!readOnly && (
-        <button
-          type="button"
-          className="btn mx-auto flex w-full max-w-md"
-          disabled={isCupDone(cup)}
-          onClick={() => dispatch({ type: 'cupAutoAll', cupId })}
-        >
-          ⏩ Дограти весь {stage ? 'етап' : 'турнір'}
-        </button>
-      )}
-
-      <div className={`space-y-3 ${tree ? 'lg:hidden' : ''}`}>
+      <div className={`space-y-2 ${tree ? 'lg:hidden' : ''}`}>
         <div className="flex gap-1 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-1">
           {cup.names.map((label, r) => (
             <button
@@ -210,12 +206,11 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
           {joining > 0 && current > 0 ? ` · вступають команд: ${joining}` : ''}
           {cup.redraw && waiting ? ' · спершу дограйте попередні раунди' : ''}
         </p>
-        <div key={current} className="fade-in grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div key={current} className="fade-in grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((_, slot) => (
             <div key={slot}>{card(current, slot)}</div>
           ))}
         </div>
-        {more}
       </div>
 
       {tree && (
@@ -236,6 +231,39 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: 
             ))}
           </div>
         </div>
+      )}
+
+      {cup.rounds.some((ties) => ties.some((t) => t.homeId)) && (
+        <button
+          type="button"
+          className="btn mx-auto flex w-full max-w-md"
+          onClick={() =>
+            void shareImage(
+              name,
+              cup.rounds.flatMap((ties, r) => {
+                const lines = ties.flatMap((t): [string, string][] => {
+                  if (!t.homeId || !t.awayId) return [];
+                  const total = aggregate(t);
+                  const pens = t.homePens !== null && t.awayPens !== null ? ` (пен. ${t.homePens}:${t.awayPens})` : '';
+                  return [[`${getTeam(t.homeId).name} — ${getTeam(t.awayId).name}`, total ? `${total[0]}:${total[1]}${pens}` : '–']];
+                });
+                return lines.length ? [{ heading: cup.names[r], lines }] : [];
+              }),
+              2,
+            )
+          }
+        >
+          📤 Поділитися сіткою
+        </button>
+      )}
+
+      {!stage && <Celebration id={cupId} winner={winner} title={name} />}
+      {ceremony !== null && (
+        <DrawCeremony
+          title={`Жереб · ${cup.names[ceremony]}`}
+          balls={cup.rounds[ceremony].flatMap((t, i) => [t.homeId, t.awayId].flatMap((teamId) => (teamId ? [{ box: `Пара ${i + 1}`, teamId }] : [])))}
+          onClose={() => setCeremony(null)}
+        />
       )}
 
       {editing && (

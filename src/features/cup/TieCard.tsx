@@ -22,21 +22,32 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
   const double = tie.legs === 2;
   const total = double ? aggregate(tie) : null;
 
-  const row = (teamId: string | null, goals: ScoreField, second: ScoreField, pens: ScoreField) => {
+  // Пара ще не визначена — один приглушений рядок.
+  if (!tie.homeId && !tie.awayId) {
+    return (
+      <button type="button" onClick={onEdit} disabled={!onEdit || locked} className="card flex min-h-9 w-full items-center justify-between px-3 text-xs text-slate-500 opacity-60 disabled:cursor-default">
+        <span>Ще невідомо</span>
+        {onEdit && !locked && <span aria-hidden="true">✎</span>}
+      </button>
+    );
+  }
+
+  const pens = tie.homePens !== null && tie.awayPens !== null ? `пен. ${tie.homePens}:${tie.awayPens}` : null;
+
+  const row = (teamId: string | null, goals: ScoreField, second: ScoreField, penField: ScoreField) => {
     const team = teamId ? getTeam(teamId) : null;
     const name = team?.name ?? 'Ще невідомо';
     const input = (field: ScoreField, label: string) => (
       <ScoreInput compact value={tie[field] ?? null} label={`${label}: ${name}`} disabled={!ready || locked} onChange={(v) => onScore(field, v)} />
     );
+    const tone = winner ? (winner === teamId ? 'font-bold text-white' : 'text-slate-500') : team ? 'font-medium' : 'text-slate-500';
     return (
-      <div className="flex items-center gap-1.5">
-        <button type="button" onClick={onEdit} disabled={!onEdit || locked} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default">
-          {team ? <TeamCrest team={team} size={24} /> : <span className="size-6 shrink-0 rounded border border-dashed border-slate-600" />}
-          <span className={`truncate text-sm ${winner && winner === teamId ? 'font-bold' : winner ? 'text-slate-400' : team ? 'font-medium' : 'text-slate-500'}`}>
-            {name}
-          </span>
+      <div className="flex h-9 items-center gap-1">
+        <button type="button" onClick={onEdit} disabled={!onEdit || locked} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default">
+          {team ? <TeamCrest team={team} size={20} /> : <span className="size-5 shrink-0 rounded border border-dashed border-slate-600" />}
+          <span className={`truncate text-sm ${tone}`}>{name}</span>
         </button>
-        {draw && input(pens, 'Пенальті')}
+        {draw && input(penField, 'Пенальті')}
         {input(goals, double ? 'Голи, 1-й матч' : 'Голи')}
         {double && input(second, 'Голи, 2-й матч')}
       </div>
@@ -44,54 +55,39 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
   };
 
   return (
-    <div className={`card w-full p-2 ${winner ? 'card-played' : ''}`}>
-      {(draw || double) && (
-        <div className="flex justify-end gap-1.5 text-center text-[10px] font-semibold text-slate-400 uppercase">
-          {draw && <span className="w-10 text-amber-300">пен.</span>}
-          {double && (
-            <>
-              <span className="w-10">1-й</span>
-              <span className="w-10">2-й</span>
-            </>
-          )}
-        </div>
-      )}
-      <div className="space-y-1">
+    <div className={`card flex w-full items-center gap-1 py-1 pr-1 pl-2 ${winner ? 'card-played' : ''}`}>
+      <div className="min-w-0 flex-1">
         {row(tie.homeId, 'homeGoals', 'homeGoals2', 'homePens')}
         {row(tie.awayId, 'awayGoals', 'awayGoals2', 'awayPens')}
+        {(total || draw) && (
+          <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+            {total && <span>За сумою {total[0]}:{total[1]}</span>}
+            {pens && <span className="rounded bg-amber-400/15 px-1.5 font-bold text-amber-300">{pens}</span>}
+            {draw && !winner && (
+              <button type="button" className="rounded px-1.5 py-1 font-semibold text-amber-300" onClick={onAutoPens} disabled={locked}>
+                Нічия: 🎲 пенальті
+              </button>
+            )}
+          </p>
+        )}
       </div>
-      {total && (
-        <p className="mt-1 text-center text-xs text-slate-400">
-          За сумою двох матчів: {total[0]} : {total[1]}
-        </p>
-      )}
-      {draw && !winner && (
-        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-amber-300">
-          <span>Нічия — потрібні пенальті</span>
-          <button type="button" className="link-btn !text-emerald-400" onClick={onAutoPens} disabled={locked}>
-            🎲 Авто-пенальті
-          </button>
-        </div>
-      )}
-      <div className="flex items-center justify-between">
+      <div className="flex w-9 shrink-0 flex-col items-center">
         {locked ? (
-          <p className="min-h-10 content-center px-2 text-[11px] text-slate-500">🔒 Далі вже є результат</p>
+          <span aria-label="Далі вже є результат" title="Далі вже є результат" className="text-xs opacity-60">🔒</span>
         ) : (
           <>
-            {onEdit ? (
-              <button type="button" className="link-btn" onClick={onEdit}>
-                ✎ Пара
+            {onEdit && (
+              <button type="button" className="icon-btn !h-9 !w-9" onClick={onEdit} aria-label="Змінити пару">
+                ✎
               </button>
-            ) : (
-              <span />
             )}
             {hasScore(tie) ? (
-              <button type="button" className="link-btn" onClick={onClear}>
-                ✕ Стерти
+              <button type="button" className="icon-btn !h-9 !w-9" onClick={onClear} aria-label="Стерти рахунок">
+                ↺
               </button>
             ) : (
-              <button type="button" className="link-btn !text-emerald-400" onClick={onAuto} disabled={!ready}>
-                🎲 Авто
+              <button type="button" className="icon-btn !h-9 !w-9" onClick={onAuto} disabled={!ready} aria-label="Авто-рахунок">
+                🎲
               </button>
             )}
           </>

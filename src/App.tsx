@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
 import { StandingsTable } from './components/StandingsTable';
@@ -9,10 +9,10 @@ import { eventDef } from './data/events';
 import { customZones } from './domain/custom';
 import { editionLabel, eventGames, stageTables } from './domain/event';
 import { fifaRanking, uefaRanking } from './domain/ratings';
-import { seasonLabel, seasonLeague, seasonTable, superCupTie } from './domain/season';
-import { computeStandings, teamForm } from './domain/standings';
+import { seasonLabel, seasonLeague, seasonTable, superCupTie, isLeagueComplete } from './domain/season';
+import { computeStandings, teamForm, teamForms } from './domain/standings';
 import { recentGames } from './domain/stats';
-import type { CustomTournament } from './domain/types';
+import type { CustomTournament, Match } from './domain/types';
 import { CreateTournament } from './features/constructor/CreateTournament';
 import { Bracket, CupScreen, type CupView } from './features/cup/CupScreen';
 import { EventScreen } from './features/event/EventScreen';
@@ -20,6 +20,11 @@ import { HistoryScreen } from './features/history/HistoryScreen';
 import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
 import { SeasonReviewModal } from './features/review/SeasonReview';
+import { CalendarScreen } from './features/calendar/CalendarScreen';
+import { CareerScreen } from './features/career/CareerScreen';
+import { Celebration } from './components/Celebration';
+import { records, type RecordEntry } from './domain/records';
+import { shareImage } from './share';
 import { SearchModal } from './features/search/SearchModal';
 import { trophies } from './domain/review';
 import { SeasonEnd } from './features/league/SeasonEnd';
@@ -32,7 +37,7 @@ import { eventOf } from './state/events';
 import { useGame } from './state/useGame';
 
 /** Рейтинги й турніри збірних/єврокубки відкриваються з Головної, у нижній навігації їх немає. */
-type Tab = 'home' | 'matches' | 'table' | 'cup' | 'stats' | 'history' | 'rankings' | 'event';
+type Tab = 'home' | 'matches' | 'table' | 'cup' | 'stats' | 'history' | 'rankings' | 'event' | 'calendar' | 'career';
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
   { id: 'home', icon: '🏠', label: 'Головна' },
@@ -69,12 +74,16 @@ export default function App({ loaded }: { loaded: Loaded }) {
   const isCustomCup = custom?.format === 'cup';
 
   // Турніри збірних, єврокубки й рейтинги — розділи Головної.
-  const navTab = tab === 'event' || tab === 'rankings' ? 'home' : tab;
+  const navTab = tab === 'event' || tab === 'rankings' || tab === 'calendar' || tab === 'career' ? 'home' : tab;
   const matchTab = tab === 'matches' || tab === 'table';
   const leagueView = matchTab && !isCustomCup;
   const tournamentName = custom ? custom.name : league.name;
   const title =
-    tab === 'home'
+    tab === 'calendar'
+      ? 'Календар'
+      : tab === 'career'
+        ? 'Моя команда'
+        : tab === 'home'
       ? 'Футбольний менеджер'
       : tab === 'stats'
         ? 'Команди'
@@ -88,7 +97,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             ? `Кубки · ${country.name}`
             : tournamentName;
   const subtitle =
-    tab === 'home' || tab === 'history' || tab === 'rankings'
+    tab === 'home' || tab === 'history' || tab === 'rankings' || tab === 'calendar' || tab === 'career'
       ? null
       : tab === 'event'
         ? `Розіграш ${editionLabel(eventDef(eventId), eventOf(state, eventId).edition)}`
@@ -117,6 +126,33 @@ export default function App({ loaded }: { loaded: Loaded }) {
       </button>
     </div>
   );
+
+  /** Місце команди після кожного туру, де вже є результати. */
+  const positionHistory = (id: string, list: Match[]) => {
+    const scored = list.filter((m) => m.homeGoals !== null && m.awayGoals !== null);
+    const ids = [...new Set(list.flatMap((m) => [m.homeId, m.awayId]))];
+    if (!ids.includes(id)) return undefined;
+    const last = Math.max(0, ...scored.filter((m) => m.homeId === id || m.awayId === id).map((m) => m.round));
+    return Array.from({ length: last }, (_, r) => computeStandings(ids, scored.filter((m) => m.round <= r + 1)).findIndex((row) => row.teamId === id) + 1);
+  };
+
+  const book = useMemo(() => records(state), [state.seasons, state.history]);
+  const [seenBook, setSeenBook] = useState(book);
+  const [broken, setBroken] = useState<RecordEntry | null>(null);
+  if (seenBook !== book) {
+    setSeenBook(book);
+    // Сповіщаємо лише про побитий рекорд, а не про перший.
+    const next = book.find((r) => {
+      const old = seenBook.find((o) => o.id === r.id);
+      return old && r.value > old.value;
+    });
+    if (next) setBroken(next);
+  }
+  useEffect(() => {
+    if (!broken) return;
+    const timer = setTimeout(() => setBroken(null), 5000);
+    return () => clearTimeout(timer);
+  }, [broken]);
 
   const teamModal = () => {
     if (!teamId) return null;
@@ -162,6 +198,11 @@ export default function App({ loaded }: { loaded: Loaded }) {
         rows={table}
         recent={recentGames(state, teamId)}
         localForm={isolated ? teamForm(teamId, own.matches) : undefined}
+        positions={table === openLeague || own ? positionHistory(teamId, own ? own.matches : season.matches) : undefined}
+        ratings={[
+          ...state.history.flatMap((h) => (h.ratings?.[teamId] ? [{ label: seasonLabel(h.startYear), value: h.ratings[teamId] }] : [])),
+          { label: 'зараз', value: strengthOf(state, teamId) },
+        ]}
         ranking={
           ranked && {
             label: isNation ? 'Рейтинг ФІФА' : 'Рейтинг УЄФА',
@@ -276,9 +317,18 @@ export default function App({ loaded }: { loaded: Loaded }) {
             onCustom={openCustom}
             onDelete={removeCustom}
             onCreate={() => setCreating(true)}
+            onCareer={() => go('career')}
+            onCalendar={() => go('calendar')}
           />
         )}
         {matchTab && isCustomCup && wrongFormat('Це турнір на виліт: тут немає турів і таблиці.', 'Відкрити сітку', 'cup')}
+        {leagueView && (
+          <Celebration
+            id={custom ? custom.id : `${season.leagueId}:${season.startYear}`}
+            winner={(custom ? matches.length > 0 && matches.every((m) => m.homeGoals !== null && m.awayGoals !== null) && Math.max(...matches.map((m) => m.round)) >= customRounds(custom) : isLeagueComplete(league, season)) ? (rows[0]?.teamId ?? null) : null}
+            title={custom ? custom.name : league.name}
+          />
+        )}
         {leagueView && !custom && (
           <div className="mx-auto lg:max-w-2xl">
             <SeasonEnd season={season} moves={state.moves} dispatch={dispatch} ask={ask} />
@@ -299,10 +349,22 @@ export default function App({ loaded }: { loaded: Loaded }) {
             </div>
             <div className={`min-w-0 ${tab === 'table' ? 'fade-in' : 'hidden lg:block'}`}>
               <StandingsTable
+                forms={teamForms(matches)}
                 rows={rows}
                 zones={custom ? customZones(custom) : league.zones}
                 onTeam={setTeamId}
               />
+              <button
+                type="button"
+                className="btn mt-2 w-full"
+                onClick={() =>
+                  void shareImage(custom ? custom.name : `${league.name} ${seasonLabel(season.startYear)}`, [
+                    { lines: rows.map((r, i) => [`${i + 1}. ${getTeam(r.teamId).name}`, `${r.played}  ${r.goalsFor}-${r.goalsAgainst}  ${r.points}`]) },
+                  ])
+                }
+              >
+                📤 Поділитися таблицею
+              </button>
             </div>
           </div>
         )}
@@ -325,8 +387,44 @@ export default function App({ loaded }: { loaded: Loaded }) {
           ) : (
             <CupScreen view={cupView} onView={setCupView} league={league} season={season} rows={rows} dispatch={dispatch} ask={ask} />
           ))}
+        {tab === 'calendar' && (
+          <CalendarScreen
+            state={state}
+            dispatch={dispatch}
+            ask={ask}
+            onEvent={(id) => {
+              setEventId(id);
+              go('event');
+            }}
+            onLeague={(leagueId) => {
+              dispatch({ type: 'openCountry', leagueId });
+              go('matches');
+            }}
+          />
+        )}
+        {tab === 'career' && (
+          <CareerScreen
+            state={state}
+            dispatch={dispatch}
+            ask={ask}
+            onTeam={setTeamId}
+            onLeague={(leagueId) => {
+              dispatch({ type: 'openCountry', leagueId });
+              go('table');
+            }}
+          />
+        )}
         {tab === 'stats' && <StatsScreen state={state} selection={stats} onSelect={setStats} onTeam={setTeamId} />}
-        {tab === 'history' && <HistoryScreen history={state.history} events={state.eventHistory} />}
+        {broken && (
+          <button type="button" className="toast-in fixed inset-x-3 bottom-24 z-30 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-amber-400/50 bg-slate-800 p-3 text-left shadow-xl lg:bottom-4" onClick={() => setBroken(null)}>
+            <span className="text-2xl">{broken.icon}</span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-amber-300">Новий рекорд · {broken.title}</span>
+              <span className="block truncate text-sm">{broken.text}</span>
+            </span>
+          </button>
+        )}
+        {tab === 'history' && <HistoryScreen state={state} />}
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
         {tab === 'event' && <EventScreen eventId={eventId} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>

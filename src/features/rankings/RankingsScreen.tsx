@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Move } from '../../components/Move';
-import { usePaged } from '../../components/ShowMore';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam } from '../../data';
+import { Bars } from '../../components/Charts';
 import { COUNTRIES } from '../../data/countries';
 import { CONFEDERATIONS } from '../../data/nations';
 import { countryTable, latestCountryYear } from '../../domain/countryRanking';
@@ -35,7 +35,7 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
     const team = getTeam(teamId);
     return (filter === 'all' || (isFifa ? team.confederation : team.country) === filter) && team.name.toLowerCase().includes(query);
   });
-  const { visible, more } = usePaged(rows, `${view}:${filter}:${query}`);
+  const visible = rows;
   const options = isFifa ? CONFEDERATIONS.map((c) => ({ id: c.id as string, name: c.id })) : COUNTRIES;
   const filtered = filter !== 'all';
 
@@ -142,7 +142,6 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
         </div>
         {rows.length === 0 && <p className="p-6 text-center text-slate-400">Нічого не знайдено.</p>}
       </div>
-      {more}
 
       <details className="card p-3 text-sm text-slate-400">
         <summary className="min-h-8 cursor-pointer content-center font-semibold text-slate-200">Як рахуються бали</summary>
@@ -180,6 +179,7 @@ function CountryTable({ state }: { state: GameState }) {
   return (
     <>
       <h2 className="font-bold">Коефіцієнти країн (УЄФА)</h2>
+      <Bars label="Перші десять країн" rows={rows.slice(0, 10).map((r) => ({ name: r.name, value: r.total }))} />
       <div className="card overflow-hidden">
         <div className="overflow-x-auto overscroll-x-contain">
           <table className="w-full table-fixed border-separate border-spacing-0 text-[13px] leading-none tabular-nums" style={{ minWidth: 600 }}>

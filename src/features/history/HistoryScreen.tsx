@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { StandingsTable } from '../../components/StandingsTable';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getLeague, getTeam } from '../../data';
@@ -5,7 +6,8 @@ import { countryOf } from '../../data/countries';
 import { eventDef } from '../../data/events';
 import { editionLabel } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
-import type { EventSummary, SeasonSummary } from '../../domain/types';
+import { firstChampions, records } from '../../domain/records';
+import type { GameState } from '../../domain/types';
 
 function Winner({ title, teamId }: { title: string; teamId: string | null }) {
   return (
@@ -17,16 +19,63 @@ function Winner({ title, teamId }: { title: string; teamId: string | null }) {
   );
 }
 
-export function HistoryScreen({ history, events }: { history: SeasonSummary[]; events: EventSummary[] }) {
+function RecordBook({ state }: { state: GameState }) {
+  const list = useMemo(() => records(state), [state.seasons, state.history]);
+  const first = firstChampions(state.history);
+  if (!list.length && !first.length) return null;
+  return (
+    <details className="card mx-auto mb-3 max-w-2xl p-3" open>
+      <summary className="cursor-pointer font-bold">📖 Книга рекордів</summary>
+      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+        {list.map((r) => (
+          <li key={r.id} className="flex items-center gap-3 rounded-xl bg-slate-800/60 p-2">
+            <TeamCrest team={getTeam(r.teamId)} size={32} />
+            <span className="min-w-0">
+              <span className="block text-[11px] text-slate-400">
+                {r.icon} {r.title}
+              </span>
+              <span className="block truncate text-sm font-bold">{getTeam(r.teamId).name}</span>
+              <span className="block text-xs text-slate-400">{r.text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {first.length > 0 && (
+        <details className="mt-2">
+          <summary className="min-h-11 cursor-pointer content-center text-sm text-emerald-400">Перші чемпіони ({first.length})</summary>
+          <ul className="divide-y divide-slate-800 text-sm">
+            {first.map((f) => (
+              <li key={f.leagueId} className="flex min-h-10 items-center gap-2">
+                <TeamCrest team={getTeam(f.teamId)} size={20} />
+                <span className="flex-1 truncate">{getTeam(f.teamId).name}</span>
+                <span className="text-xs text-slate-400">
+                  {getLeague(f.leagueId).name} {seasonLabel(f.year)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </details>
+  );
+}
+
+export function HistoryScreen({ state }: { state: GameState }) {
+  const { history, eventHistory: events } = state;
   if (history.length === 0 && events.length === 0) {
     return (
+      <>
+      <RecordBook state={state} />
       <p className="card mx-auto max-w-md p-6 text-center text-slate-400">
         Архів порожній. Коли почнете новий сезон (⚙ → «Новий сезон»), підсумки поточного з'являться тут.
       </p>
+      </>
     );
   }
 
   return (
+    <>
+    <RecordBook state={state} />
     <ul className="mx-auto max-w-2xl space-y-3">
       {[...events].reverse().map((e, i) => {
         const def = eventDef(e.eventId);
@@ -67,5 +116,6 @@ export function HistoryScreen({ history, events }: { history: SeasonSummary[]; e
         );
       })}
     </ul>
+    </>
   );
 }

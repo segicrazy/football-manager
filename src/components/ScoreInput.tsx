@@ -23,7 +23,7 @@ export function ScoreInput({ value, label, onChange, disabled, compact }: Props)
         const digits = e.target.value.replace(/\D/g, '').slice(-2);
         onChange(digits === '' ? null : Number(digits));
       }}
-      className={`field shrink-0 !p-0 text-center font-bold tabular-nums disabled:opacity-50 ${compact ? '!min-h-10 size-10 text-lg' : 'size-12 text-xl'}`}
+      className={`field shrink-0 !p-0 text-center font-bold tabular-nums disabled:opacity-50 ${compact ? '!min-h-8 h-8 w-9 text-base' : 'size-12 text-xl'}`}
     />
   );
 }

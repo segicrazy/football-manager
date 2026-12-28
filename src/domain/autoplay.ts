@@ -3,7 +3,7 @@ import * as cups from './cup';
 import { generatePenalties } from './simulate';
 import type { Cup, Tie } from './types';
 
-export type RandomScore = (homeId: string, awayId: string, neutral?: boolean) => [number, number];
+export type RandomScore = (homeId: string, awayId: string, neutral?: boolean, edge?: number) => [number, number];
 
 /** Авто-рахунок пари (двоматчевої — обох матчів); одноматчевий фінал — на нейтральному полі. */
 export function autoScoreTie(cup: Cup, round: number, slot: number, randomScore: RandomScore): Cup {

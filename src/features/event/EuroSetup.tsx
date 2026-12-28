@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { TeamCrest } from '../../components/TeamCrest';
-import { usePaged } from '../../components/ShowMore';
 import { clubs, getTeam } from '../../data';
 import { COUNTRIES } from '../../data/countries';
 import { entrySizes, type EventDef } from '../../domain/event';
@@ -41,7 +40,7 @@ export function EuroSetup({ def, entries, rating, elsewhere, onChange, onFromLea
         .sort((a, b) => rating(b.id) - rating(a.id)),
     [country, query, rating],
   );
-  const { visible, more } = usePaged(options, `${country}:${query}`);
+  const visible = options;
 
   const toggle = (id: string) => {
     if (list.includes(id)) onChange({ ...entries, [part]: list.filter((x) => x !== id) });
@@ -161,7 +160,6 @@ export function EuroSetup({ def, entries, rating, elsewhere, onChange, onFromLea
           );
         })}
       </ul>
-      {more}
     </section>
   );
 }

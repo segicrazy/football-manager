@@ -12,7 +12,7 @@ import { idbStore, localStore, type Store } from './storage';
 
 const APP = 'football-manager';
 /** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. 6: турніри збірних, єврокубки, рейтинги, стислі архіви. 7: склади ліг за сезонами, переходи між дивізіонами, рейтинги з нуля. 8: усі асоціації УЄФА, обране, стислі матчі сезонів, реальний жереб єврокубків 2026/27. */
-const VERSION = 8;
+const VERSION = 9;
 const STORAGE_KEY = `${APP}:save`;
 
 export function serialize(state: GameState, indent = 2): string {
@@ -224,6 +224,15 @@ function isSeason(v: unknown, leagueId: string): v is Season {
   );
 }
 
+const isCareer = (v: unknown) =>
+  isObject(v) &&
+  isTeam(v.teamId) &&
+  [v.year, v.target, v.confidence].every(Number.isInteger) &&
+  typeof v.fired === 'boolean' &&
+  isTeamList(v.offers) &&
+  Array.isArray(v.seasons) &&
+  v.seasons.every((s) => isObject(s) && isTeam(s.teamId) && [s.year, s.place, s.size, s.target].every(Number.isInteger));
+
 const ROW_NUMBERS = ['played', 'won', 'drawn', 'lost', 'goalsFor', 'goalsAgainst', 'goalDiff', 'points'];
 
 function isSummary(v: unknown): v is SeasonSummary {
@@ -236,6 +245,7 @@ function isSummary(v: unknown): v is SeasonSummary {
     isTeamOrNull(v.championId) &&
     isTeamOrNull(v.cupWinnerId) &&
     (v.superCup === null || (isObject(v.superCup) && isTeam(v.superCup.winnerId) && isTie(v.superCup))) &&
+    (v.ratings === undefined || isObject(v.ratings)) &&
     (v.games === undefined || (Array.isArray(v.games) && v.games.every(isGame))) &&
     Array.isArray(v.table) &&
     v.table.every((r) => isObject(r) && isTeam(r.teamId) && ROW_NUMBERS.every((k) => Number.isInteger(r[k])))
@@ -260,7 +270,7 @@ function isEvent(v: unknown, id: string): v is EventState {
     Object.entries(v.stages).every(([stage, data]) => known.has(stage) && isStage(data)) &&
     (v.field === null || isTeamList(v.field)) &&
     (eventDef(id).kind === 'euro'
-      ? isObject(entries) && isTeamList(entries.main) && isTeamList(entries.qualifying) && typeof entries.withQualifying === 'boolean'
+      ? isObject(entries) && isTeamList(entries.main) && isTeamList(entries.qualifying) && typeof entries.withQualifying === 'boolean' && (entries.champions === undefined || isTeamList(entries.champions))
       : entries === null) &&
     Object.values(v.rated).every(
       (r) => Array.isArray(r) && r.length === 5 && isTeam(r[0]) && isTeam(r[1]) && Number.isFinite(r[2]) && Number.isFinite(r[3]) && typeof r[4] === 'string',
@@ -386,7 +396,7 @@ export function deserialize(text: string): GameState {
     throw new Error('Файл не є коректним JSON.');
   }
   if (!isObject(data) || data.app !== APP) throw new Error('Це не сейв футбольного менеджера.');
-  if (![1, 2, 3, 4, 5, 6, 7, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
   const version = data.version as number;
   let state = data.state;
   if (version === 1) state = migrateV1(state);
@@ -396,6 +406,8 @@ export function deserialize(text: string): GameState {
   if (version <= 5) state = migrateV5(state);
   if (version <= 6) state = migrateV6(state);
   if (version <= 7) state = migrateV7(state);
+  // Версія 8 → 9: сила клубів ще не змінювалась між сезонами.
+  if (version <= 8 && isObject(state)) state = { ...state, drift: {}, calendar: { year: 2026, week: 0 }, career: null };
   if (isObject(state) && isObject(state.seasons)) {
     state = { ...state, seasons: Object.fromEntries(Object.entries(state.seasons).map(([id, s]) => [id, unpackMatches(s)])) };
   }
@@ -431,6 +443,12 @@ export function deserialize(text: string): GameState {
     !state.eventHistory.every(isEventSummary) ||
     !hasRatings(state) ||
     !isObject(state.strengths) ||
+    !isObject(state.calendar) ||
+    !Number.isInteger(state.calendar.year) ||
+    !Number.isInteger(state.calendar.week) ||
+    !(state.career === null || isCareer(state.career)) ||
+    !isObject(state.drift) ||
+    !Object.entries(state.drift).every(([id, v]) => teams.has(id) && Number.isInteger(v)) ||
     !Array.isArray(state.favorites) ||
     !state.favorites.every((id) => typeof id === 'string') ||
     !isObject(state.moves) ||

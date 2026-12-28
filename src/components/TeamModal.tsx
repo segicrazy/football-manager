@@ -1,3 +1,5 @@
+import { LineChart } from './Charts';
+import { applyTheme, themeTeam } from '../theme';
 import { useState } from 'react';
 import { getTeam } from '../data';
 import { aggregate, winnerOf } from '../domain/cup';
@@ -11,6 +13,10 @@ import { Move } from './Move';
 import { TeamCrest } from './TeamCrest';
 
 interface Props {
+  /** Місце після кожного зіграного туру. */
+  positions?: number[];
+  /** Сила по сезонах, останній — поточний. */
+  ratings?: { label: string; value: number }[];
   teamId: string;
   games: Game[];
   /** Таблиця, у якій команда грає; порожня — таблиці немає. */
@@ -137,8 +143,9 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ teamId, games, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ positions, ratings, teamId, games, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
+  const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
   const position = rows.findIndex((r) => r.teamId === teamId) + 1;
   const row = rows[position - 1];
@@ -163,6 +170,21 @@ export function TeamModal({ teamId, games, rows, recent, localForm, ranking, tro
         </div>
       </div>
 
+      {!team.flag && (
+        <button
+          type="button"
+          className="btn w-full"
+          aria-pressed={theme === teamId}
+          onClick={() => {
+            const next = theme === teamId ? null : teamId;
+            applyTheme(next);
+            setTheme(next);
+          }}
+        >
+          🎨 {theme === teamId ? 'Прибрати тему клубу' : 'Зробити темою застосунку'}
+        </button>
+      )}
+
       {ranking && (
         <p className="flex items-center justify-between rounded-lg bg-slate-800 px-3 py-2 text-sm">
           <span className="text-slate-300">{ranking.label}</span>
@@ -171,6 +193,11 @@ export function TeamModal({ teamId, games, rows, recent, localForm, ranking, tro
           </span>
         </p>
       )}
+
+      {positions && (
+        <LineChart invert max={rows.length} values={positions} labels={positions.map((_, i) => `Тур ${i + 1}`)} label="Місце по турах" />
+      )}
+      {ratings && <LineChart values={ratings.map((r) => r.value)} labels={ratings.map((r) => r.label)} label="Сила по сезонах" />}
 
       <section aria-label="Трофеї">
         <h3 className="mb-1 text-sm text-slate-400">Трофеї</h3>

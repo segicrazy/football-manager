@@ -10,6 +10,8 @@ export interface StandingRow {
   goalsAgainst: number;
   goalDiff: number;
   points: number;
+  /** Група другого етапу, 0 — верхня. */
+  group?: number;
 }
 
 export type Result = 'W' | 'D' | 'L';

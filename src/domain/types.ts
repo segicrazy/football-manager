@@ -41,6 +41,8 @@ export interface Zone {
 /** 'h2h' — спершу очні зустрічі (УПЛ); 'goals' — спершу різниця та забиті (АПЛ). */
 export type Tiebreak = 'h2h' | 'goals';
 
+export type SplitFormat = { size: number; legs: number; half?: 'up' | 'down' }[];
+
 export interface League {
   id: string;
   name: string;
@@ -51,6 +53,8 @@ export interface League {
   tiebreak?: Tiebreak;
   /** Кількість кіл; без поля — два. */
   legs?: number;
+  /** Групи другого етапу згори донизу; legs 0 — група більше не грає. */
+  split?: SplitFormat;
 }
 
 export interface Match {
@@ -87,6 +91,8 @@ export interface Cup {
   redraw: boolean;
   /** Куди в раунді r стає переможець пари i попереднього раунду (slots[r][i]); типово — на місце i. */
   slots?: (number[] | null)[];
+  /** Ці команди жеребкуються між собою, решта — між собою. */
+  paths?: string[];
 }
 
 export interface Rotation {
@@ -171,6 +177,8 @@ export interface SeasonSummary {
   table: StandingRow[];
   /** Хто змінив дивізіон після сезону. */
   moved?: Rotation;
+  /** Сила команд у тому сезоні — для графіка. */
+  ratings?: Record<string, number>;
   /** Немає в архівах, створених до версії 3: лишилась тільки таблиця. */
   games?: GameRecord[];
 }
@@ -202,6 +210,8 @@ export interface EuroEntries {
   withQualifying: boolean;
   /** true — порядок кваліфікації задано за регламентом (спочатку учасники 1-го раунду), а не за рейтингом. */
   ordered?: boolean;
+  /** Ліга чемпіонів: чемпіони країн — окремий «шлях чемпіонів» у кваліфікації. */
+  champions?: string[];
 }
 
 /** Багатоетапний турнір: збірні або єврокубок. */
@@ -245,6 +255,17 @@ export interface UefaRating {
   mark: string;
 }
 
+export interface Career {
+  teamId: string;
+  /** Сезон, на який поставлено ціль. */
+  year: number;
+  target: number;
+  confidence: number;
+  fired: boolean;
+  offers: string[];
+  seasons: { year: number; teamId: string; place: number; size: number; target: number; champion: boolean }[];
+}
+
 export interface GameState {
   /** Країни, закріплені зірочкою на Головній. */
   favorites: string[];
@@ -256,6 +277,11 @@ export interface GameState {
   history: SeasonSummary[];
   /** Змінена вручну сила команд; решта — з бази. */
   strengths: Record<string, number>;
+  /** Поступова зміна сили клубу від стартової за зіграні сезони. */
+  drift: Record<string, number>;
+  /** Позиція в єдиному календарі клубного сезону. */
+  calendar: { year: number; week: number };
+  career: Career | null;
   /** Клуби, що змінили дивізіон: клуб → новий дивізіон. */
   moves: Record<string, string>;
   /** Турніри збірних та єврокубки за id. */

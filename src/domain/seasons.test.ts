@@ -7,6 +7,7 @@ import { deserialize, serialize } from '../state/save';
 import type { GameState } from './types';
 import { allocate, CAPACITY, championsSlots } from './access';
 import { countryTable } from './countryRanking';
+import { isLeagueComplete, seasonTable } from './season';
 import { winnerOf } from './cup';
 import { squadOf } from './rotation';
 
@@ -14,7 +15,10 @@ const run = (state: GameState, ...actions: Action[]) => actions.reduce(reducer, 
 
 const playSeason = (state: GameState, leagueId: string): GameState => {
   state = run(state, { type: 'openCountry', leagueId }, { type: 'generateSchedule' });
-  state = run(state, { type: 'autoScore', ids: state.seasons[leagueId].matches.map((m) => m.id) }, { type: 'endSeason' });
+  state = run(state, { type: 'autoScore', ids: state.seasons[leagueId].matches.map((m) => m.id) });
+  // Двоетапні ліги: після першого етапу з'являються матчі другого.
+  if (getLeague(leagueId).split) state = run(state, { type: 'autoScore', ids: state.seasons[leagueId].matches.filter((m) => m.homeGoals === null).map((m) => m.id) });
+  state = run(state, { type: 'endSeason' });
   if (state.seasons[leagueId].cups.playoff) state = run(state, { type: 'cupAutoAll', cupId: 'playoff' });
   return run(state, { type: 'newSeason' });
 };
@@ -169,5 +173,22 @@ describe('the real starting season and the ones after it', () => {
   it('leaves starred countries for the player', () => {
     const state = run(initialState(), { type: 'toggleFavorite', countryId: 'england' }, { type: 'simulateAll' });
     expect(state.seasons['eng-premier']?.matches.some((m) => m.homeGoals !== null)).toBeFalsy();
+  });
+});
+
+describe('two-stage leagues', () => {
+  it.each([...leagues.values()].filter((l) => l.split).map((l) => l.id))('%s splits after the first stage and finishes', (leagueId) => {
+    let state = run(initialState(), { type: 'openCountry', leagueId }, { type: 'generateSchedule' });
+    const league = getLeague(leagueId);
+    expect(league.split!.reduce((n, g) => n + g.size, 0)).toBe(league.teamIds.length);
+    const play = () => (state = run(state, { type: 'autoScore', ids: state.seasons[leagueId].matches.filter((m) => m.homeGoals === null).map((m) => m.id) }));
+    play();
+    expect(isLeagueComplete(league, state.seasons[leagueId])).toBe(false);
+    play();
+    const season = state.seasons[leagueId];
+    expect(isLeagueComplete(league, season)).toBe(true);
+    const table = seasonTable(league, season);
+    expect(table.map((r) => r.group)).toEqual(league.split!.flatMap((g, i) => Array<number>(g.size).fill(i)));
+    expect(deserialize(serialize(state))).toEqual(state);
   });
 });

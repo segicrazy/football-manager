@@ -1,10 +1,17 @@
-import { DEFAULT_LEAGUE_ID, getLeague, getTeam, registerCustomTeams, teams } from '../data';
+import { DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
 import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
 import * as cups from '../domain/cup';
 import { createCustom, restartCustom, type CustomDraft } from '../domain/custom';
 import { newId } from '../domain/random';
 import { drawRound, generateSchedule, roundCount } from '../domain/schedule';
+import { cupWeek, EURO_KNOCKOUT, EURO_MATCHDAYS, EURO_QUALIFYING, leagueWeek, WEEKS } from '../domain/calendar';
+import { judge, objectiveFor, START_CONFIDENCE } from '../domain/career';
+import { EVENTS } from '../data/events';
+import { eventOf, type EventOp } from './events';
+import { developSquad, formEdges } from '../domain/form';
+import { isDerby } from '../domain/review';
+import { isLegacy, isSecondStage, leagueRounds, syncSecondStage } from '../domain/split';
 import { drawRotation, finishRotation, squadOf, topSquad } from '../domain/rotation';
 import { isLeagueComplete, seasonLeague, seasonTable, summarizeSeason, superCupPair, superCupTie } from '../domain/season';
 import { generatePenalties, generateScore } from '../domain/simulate';
@@ -54,6 +61,11 @@ export type Action =
   | { type: 'simulateAll' }
   /** Нові єврокубки за підсумками ліг і наступний сезон усіх дограних чемпіонатів, крім обраних. */
   | { type: 'newEuropeanSeason' }
+  /** Зіграти наступний тиждень календаря (або всі до кінця) — крім обраних країн. */
+  | { type: 'advanceWeek'; toEnd?: boolean }
+  | { type: 'startCareer'; teamId: string }
+  | { type: 'finishCareerSeason' }
+  | { type: 'quitCareer' }
   | EventAction
   | { type: 'load'; state: GameState };
 
@@ -99,6 +111,9 @@ export function initialState(): GameState {
     customs: [],
     history: [],
     strengths: {},
+    drift: {},
+    calendar: { year: 2026, week: 0 },
+    career: null,
     moves: {},
     events: {},
     eventHistory: [],
@@ -114,7 +129,9 @@ export const customTeamsOf = (state: GameState) => state.customs.flatMap((c) => 
 
 export function totalRounds(season: Season): number {
   const n = season.teamIds.length;
-  return Math.max(roundCount(n, getLeague(season.leagueId).legs ?? 2), ...season.matches.map((m) => m.round));
+  const league = { ...getLeague(season.leagueId), teamIds: season.teamIds };
+  const base = isLegacy(league, season.matches) ? roundCount(n, league.legs ?? 2) : leagueRounds(league);
+  return Math.max(base, ...season.matches.map((m) => m.round));
 }
 
 export function customRounds(t: CustomTournament): number {
@@ -130,8 +147,12 @@ export function canPair(matches: readonly Match[], round: number, homeId: string
 }
 
 /** Сила з урахуванням ручної зміни. */
-export const strengthOf = (state: Pick<GameState, 'strengths'>, teamId: string): number =>
-  state.strengths[teamId] ?? getTeam(teamId).strength;
+export const baseStrength = (state: Pick<GameState, 'drift'>, teamId: string): number =>
+  Math.min(99, Math.max(5, getTeam(teamId).strength + (state.drift[teamId] ?? 0)));
+
+/** Введена вручну сила має пріоритет над тією, що склалась за сезони. */
+export const strengthOf = (state: Pick<GameState, 'strengths' | 'drift'>, teamId: string): number =>
+  state.strengths[teamId] ?? baseStrength(state, teamId);
 
 export function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): Cup {
   switch (action.type) {
@@ -268,9 +289,11 @@ function reduceLeague<T extends LeagueData>(
 
     case 'autoScore': {
       const ids = new Set(action.ids);
+      // Форма рахується за матчами, зіграними до натискання.
+      const form = formEdges(data.matches);
       return update((m) => {
         if (!ids.has(m.id)) return m;
-        const [homeGoals, awayGoals] = randomScore(m.homeId, m.awayId);
+        const [homeGoals, awayGoals] = randomScore(m.homeId, m.awayId, false, (form.get(m.homeId) ?? 0) - (form.get(m.awayId) ?? 0));
         return { ...m, homeGoals, awayGoals };
       });
     }
@@ -291,6 +314,31 @@ function reduceLeague<T extends LeagueData>(
     default:
       return data;
   }
+}
+
+/** Дії з матчами ліги сезону з урахуванням другого етапу. */
+function reduceSeasonLeague(season: Season, action: Action, randomScore: RandomScore): Season {
+  const league = seasonLeague(season);
+  const legs = league.legs ?? 2;
+  if (!league.split) return reduceLeague(season, season.teamIds, legs, action, randomScore);
+
+  if (action.type === 'setRound') {
+    return { ...season, currentRound: Math.min(Math.max(1, action.round), totalRounds(season)) };
+  }
+  const next = reduceLeague(season, season.teamIds, legs, action, randomScore);
+  if (next === season || action.type === 'generateSchedule') return next;
+  // Коли другий етап уже грають, результати першого не змінюються.
+  if (season.matches.some((m) => isSecondStage(m) && (m.homeGoals !== null || m.awayGoals !== null))) {
+    const after = new Map(next.matches.map((m) => [m.id, m]));
+    const first = season.matches.filter((m) => !isSecondStage(m));
+    const same = (m: Match) => {
+      const x = after.get(m.id);
+      return x && x.homeId === m.homeId && x.awayId === m.awayId && x.homeGoals === m.homeGoals && x.awayGoals === m.awayGoals;
+    };
+    const added = next.matches.filter((m) => !isSecondStage(m)).length > first.length;
+    if (!first.every(same) || added) return season;
+  }
+  return { ...next, matches: syncSecondStage(league, next.matches, nameOf) };
 }
 
 function reduceCustom(t: CustomTournament, action: Action, randomScore: RandomScore): CustomTournament {
@@ -318,7 +366,10 @@ function simulateCountry(state: GameState, leagueId: string): GameState {
         act({ type: 'drawRound' });
       }
     }
-    act({ type: 'autoScore', ids: season().matches.filter((m) => m.homeGoals === null || m.awayGoals === null).map((m) => m.id) });
+    const playAll = () => act({ type: 'autoScore', ids: season().matches.filter((m) => m.homeGoals === null || m.awayGoals === null).map((m) => m.id) });
+    playAll();
+    // У двоетапній лізі після першого етапу з'являються матчі другого.
+    if (!isLeagueComplete(seasonLeague(season()), season())) playAll();
   }
   for (const cupId of Object.keys(season().cups)) if (cupId !== 'playoff') act({ type: 'cupAutoAll', cupId });
   const tie = superCupTie(season(), seasonTable(seasonLeague(season()), season()));
@@ -342,6 +393,118 @@ function rollCountry(state: GameState, leagueId: string): GameState {
   return next;
 }
 
+/** Поточний рік клубного сезону — за Лігою чемпіонів. */
+export const clubYear = (state: GameState) => eventOf(state, 'ucl').edition;
+
+export const calendarWeek = (state: GameState) => (state.calendar.year === clubYear(state) ? state.calendar.week : 0);
+
+/** Дограє все, що за календарем припадає на тиждень week і раніше. */
+function playCountryWeek(state: GameState, leagueId: string, week: number, year: number, own: boolean): GameState {
+  const existing = state.seasons[leagueId];
+  // Ліга клубу кар'єри грається, навіть коли відстала від єврокубків.
+  const skip = (start: number) => start !== year && !(own && start < year);
+  if (existing && skip(existing.startYear)) return state;
+  let next = reducer(state, { type: 'openCountry', leagueId });
+  const season = () => next.seasons[leagueId];
+  const act = (action: Action) => (next = reducer(next, action));
+  if (skip(season().startYear) || season().rotation) return state;
+
+  if (!season().matches.length) act({ type: 'generateSchedule' });
+  // Другий прохід потрібен двоетапним лігам: після першого етапу з'являються нові тури.
+  for (let pass = 0; pass < 2; pass++) {
+    const total = totalRounds(season());
+    const due = season().matches.filter((m) => m.homeGoals === null && m.awayGoals === null && leagueWeek(m.round, total) <= week);
+    if (due.length) act({ type: 'autoScore', ids: due.map((m) => m.id) });
+  }
+  for (const [cupId, cup] of Object.entries(season().cups)) {
+    if (cupId === 'playoff') continue;
+    cup.rounds.forEach((_, round) => {
+      if (cupWeek(round, cup.rounds.length) <= week) act({ type: 'cupAutoRound', cupId, round });
+    });
+  }
+  if (week >= WEEKS && countryOf(leagueId).superCup?.format === 'match') {
+    const tie = superCupTie(season(), seasonTable(seasonLeague(season()), season()));
+    if (tie && (tie.homeGoals === null || tie.awayGoals === null)) act({ type: 'superAutoScore' });
+    if (tie) act({ type: 'superAutoPens' });
+  }
+  const current = season().matches.find((m) => m.homeGoals === null);
+  act({ type: 'setRound', round: current?.round ?? totalRounds(season()) });
+  return next;
+}
+
+function playEuroWeek(state: GameState, week: number, year: number): GameState {
+  let next = state;
+  const cups = EVENTS.filter((e) => e.kind === 'euro');
+  // Кваліфікації трьох турнірів пов'язані, тому йдуть раунд за раундом разом.
+  const run = (id: string, op: EventOp) => (next = reducer(next, { type: 'event', id, op }));
+  const event = (id: string) => eventOf(next, id);
+  // Ліга Європи й Ліга конференцій чекають вибулих із Ліги чемпіонів, тому до кінця
+  // кваліфікації потижнево грає лише вона, а решта догравається разом наприкінці серпня.
+  const qualified = week >= EURO_QUALIFYING[EURO_QUALIFYING.length - 1];
+  for (const { id } of cups) {
+    if (event(id).edition !== year || !event(id).entries?.qualifying.length) continue;
+    if (qualified) run(id, { type: 'autoQualifying' });
+    else if (id === 'ucl') {
+      if (!event(id).stages.q) run(id, { type: 'draw', stage: 'q' });
+      EURO_QUALIFYING.forEach((at, round) => {
+        if (at <= week && event(id).stages.q) run(id, { type: 'cup', stage: 'q', action: { type: 'cupAutoRound', cupId: 'q', round } });
+      });
+    }
+  }
+  for (const { id } of cups) {
+    if (event(id).edition !== year || week < EURO_QUALIFYING[3] + 1) continue;
+    if (!event(id).stages.l) run(id, { type: 'draw', stage: 'l' });
+    const league = event(id).stages.l;
+    if (league?.kind === 'groups') {
+      const ids = league.matches.filter((m) => m.homeGoals === null && (EURO_MATCHDAYS[m.round - 1] ?? WEEKS) <= week).map((m) => m.id);
+      if (ids.length) run(id, { type: 'autoScore', stage: 'l', ids });
+    }
+    if (week < EURO_KNOCKOUT[0]) continue;
+    if (!event(id).stages.ko) run(id, { type: 'draw', stage: 'ko' });
+    EURO_KNOCKOUT.forEach((at, round) => {
+      const ko = event(id).stages.ko;
+      if (at <= week && ko?.kind === 'cup' && round < ko.cup.rounds.length) run(id, { type: 'cup', stage: 'ko', action: { type: 'cupAutoRound', cupId: 'ko', round } });
+    });
+  }
+  return next;
+}
+
+function advanceWeek(state: GameState, toEnd: boolean): GameState {
+  const year = clubYear(state);
+  const week = toEnd ? WEEKS : Math.min(WEEKS, calendarWeek(state) + 1);
+  // Обрані країни гравець веде сам; клуб кар'єри грає за календарем.
+  const career = state.career ? getTeam(state.career.teamId).country : undefined;
+  const played = COUNTRIES.filter((c) => c.id === career || !state.favorites.includes(c.id));
+  let next = played.reduce((s, c) => playCountryWeek(s, c.leagueId, week, year, c.id === career), state);
+  next = playEuroWeek(next, week, year);
+  return { ...next, calendar: { year, week }, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
+}
+
+export const careerLeague = (teamId: string) => COUNTRIES.find((c) => c.id === getTeam(teamId).country)!;
+
+function careerTarget(state: GameState, teamId: string): number {
+  const country = careerLeague(teamId);
+  const rivals = state.seasons[country.leagueId]?.teamIds ?? createSeason(country.leagueId, clubYear(state), undefined, state.moves).teamIds;
+  return objectiveFor(teamId, rivals, (id) => strengthOf(state, id));
+}
+
+function finishCareerSeason(state: GameState): GameState {
+  const career = state.career!;
+  const { leagueId } = careerLeague(career.teamId);
+  const season = state.seasons[leagueId];
+  const current = season?.startYear === career.year && isLeagueComplete(seasonLeague(season), season);
+  const table = current
+    ? seasonTable(seasonLeague(season), season)
+    : state.history.find((s) => s.leagueId === leagueId && s.startYear === career.year && s.leagueComplete)?.table;
+  if (!table) return state;
+  const rolled = current ? rollCountry(state, leagueId) : state;
+  const place = table.findIndex((r) => r.teamId === career.teamId) + 1;
+  // Клуб, якого немає у вищій лізі, не виконав ціль.
+  const judged = judge(career, place || table.length + 1, table.length, place === 1);
+  const after = { ...rolled, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
+  return { ...after, career: { ...judged, year: career.year + 1, target: careerTarget(after, career.teamId) } };
+}
+
 export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'toggleFavorite': {
@@ -357,6 +520,35 @@ export function reducer(state: GameState, action: Action): GameState {
       const next = COUNTRIES.filter((c) => !state.favorites.includes(c.id)).reduce((s, c) => rollCountry(s, c.leagueId), drawn);
       return { ...next, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
     }
+
+    case 'advanceWeek':
+      return advanceWeek(state, !!action.toEnd);
+
+    case 'startCareer': {
+      const old = state.career;
+      const country = careerLeague(action.teamId);
+      const open = reducer(state, { type: 'openCountry', leagueId: country.leagueId });
+      return {
+        ...open,
+        activeLeagueId: state.activeLeagueId,
+        activeCustomId: state.activeCustomId,
+        career: {
+          teamId: action.teamId,
+          year: open.seasons[country.leagueId].startYear,
+          target: careerTarget(open, action.teamId),
+          confidence: START_CONFIDENCE,
+          fired: false,
+          offers: [],
+          seasons: old?.seasons ?? [],
+        },
+      };
+    }
+
+    case 'finishCareerSeason':
+      return state.career ? finishCareerSeason(state) : state;
+
+    case 'quitCareer':
+      return { ...state, career: null };
 
     case 'simulateAll': {
       const next = COUNTRIES.filter((c) => !state.favorites.includes(c.id)).reduce((s, c) => simulateCountry(s, c.leagueId), state);
@@ -405,7 +597,7 @@ export function reducer(state: GameState, action: Action): GameState {
       const { teamId, value } = action;
       const strengths = { ...state.strengths };
       // null або значення з бази прибирає ручну зміну.
-      const base = teams.get(teamId)?.strength ?? getTeam(teamId).strength;
+      const base = baseStrength(state, teamId);
       if (value === null || value === base) delete strengths[teamId];
       else strengths[teamId] = Math.min(100, Math.max(1, Math.round(value)));
       return { ...state, strengths };
@@ -414,8 +606,14 @@ export function reducer(state: GameState, action: Action): GameState {
     default:
   }
 
-  const randomScore: RandomScore = (homeId, awayId, neutral = false) =>
-    generateScore(strengthOf(state, homeId), strengthOf(state, awayId), Math.random, neutral);
+  const randomScore: RandomScore = (homeId, awayId, neutral = false, edge = 0) => {
+    const home = strengthOf(state, homeId);
+    const away = strengthOf(state, awayId);
+    // У дербі різниця в класі трохи менше вирішує.
+    const diff = (home - away) * (isDerby(homeId, awayId) ? 0.8 : 1) + edge;
+    const middle = (home + away) / 2;
+    return generateScore(middle + diff / 2, middle - diff / 2, Math.random, neutral);
+  };
 
   if (action.type === 'event') return reduceEvent(state, action, randomScore);
 
@@ -461,7 +659,8 @@ export function reducer(state: GameState, action: Action): GameState {
     return {
       ...withSeason(createSeason(id, season.startYear + 1, summary ?? undefined, moves)),
       moves,
-      history: summary ? [...state.history, summary] : state.history,
+      drift: summary?.leagueComplete ? developSquad(summary.table, state.drift) : state.drift,
+      history: summary ? [...state.history, { ...summary, ratings: Object.fromEntries(summary.table.map((r) => [r.teamId, strengthOf(state, r.teamId)])) }] : state.history,
     };
   }
   if (action.type.startsWith('cup')) {
@@ -474,5 +673,5 @@ export function reducer(state: GameState, action: Action): GameState {
   if (action.type.startsWith('super')) return withSeason(reduceSuperCup(season, action, randomScore));
   // Склади на наступний сезон уже визначені за цією таблицею — вона не змінюється.
   if (season.rotation && action.type !== 'setRound') return state;
-  return withSeason(reduceLeague(season, season.teamIds, league.legs ?? 2, action, randomScore));
+  return withSeason(reduceSeasonLeague(season, action, randomScore));
 }

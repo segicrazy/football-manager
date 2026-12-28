@@ -82,7 +82,14 @@ export function allocate(state: GameState, season: number): Allocation {
   give('ucl', 'main', holderOf(state, 'uel', season));
   give('uel', 'main', holderOf(state, 'uecl', season));
 
-  for (const r of results) for (const slot of championsSlots(r.rank)) give('ucl', slot, next(r));
+  const champions: string[] = [];
+  for (const r of results) {
+    championsSlots(r.rank).forEach((slot, i) => {
+      const id = next(r);
+      if (i === 0 && id) champions.push(id);
+      give('ucl', slot, id);
+    });
+  }
   // Два додаткові місця — країнам з найкращим минулим сезоном.
   const best = [...table].sort((a, b) => b.seasons[4] - a.seasons[4]).slice(0, 2);
   for (const { id } of best) {
@@ -147,7 +154,7 @@ export function allocate(state: GameState, season: number): Allocation {
   };
 
   return {
-    entries: { ucl: build('ucl'), uel: build('uel'), uecl: build('uecl') },
+    entries: { ucl: { ...build('ucl'), champions }, uel: build('uel'), uecl: build('uecl') },
     estimated: results.filter((r) => !r.summary).map((r) => r.country.name),
   };
 }

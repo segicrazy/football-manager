@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Ask } from '../../components/ask';
 import { MatchCard } from '../../components/MatchCard';
 import { getTeam } from '../../data';
+import { teamForms } from '../../domain/standings';
 import { featuredMatch } from '../../domain/review';
 import { StandingsTable, ZoneLegend } from '../../components/StandingsTable';
 import { isGroupsDone, stageRounds, stageTables, type StageDef } from '../../domain/event';
@@ -38,7 +39,7 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
     <div className="space-y-2">
       {!locked && (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn btn-primary" disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
+          <button type="button" className="btn" disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
             🎲 Авто-тур
           </button>
           <button type="button" className="btn" disabled={isGroupsDone(stage)} onClick={() => run({ type: 'autoStage', stage: def.id })}>
@@ -123,6 +124,7 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
         <div className={`min-w-0 space-y-2 ${view === 'tables' ? '' : 'hidden lg:block'}`}>
           {shown.map(({ i }) => (
             <StandingsTable
+              forms={teamForms(stage.matches)}
               key={i}
               rows={tables[i]}
               zones={def.zones}

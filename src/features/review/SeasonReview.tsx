@@ -1,5 +1,6 @@
 import { Modal } from '../../components/Modal';
 import { TeamCrest } from '../../components/TeamCrest';
+import { shareImage } from '../../share';
 import { getTeam } from '../../data';
 import { seasonReview, type Extreme, type Mover } from '../../domain/review';
 import { seasonLabel } from '../../domain/season';
@@ -31,6 +32,18 @@ export function SeasonReviewModal({ state, year, onClose }: { state: GameState; 
   const review = seasonReview(state, year);
   return (
     <Modal title={`Підсумки сезону ${seasonLabel(year)}`} onClose={onClose}>
+      <button
+        type="button"
+        className="btn w-full"
+        onClick={() =>
+          void shareImage(`Підсумки сезону ${seasonLabel(year)}`, [
+            { heading: 'Єврокубки', lines: review.euro.map((e) => [e.name, e.winner ? getTeam(e.winner).name : '—']) },
+            ...(review.champions.length ? [{ heading: 'Чемпіони ліг', lines: review.champions.map((c): [string, string] => [c.league, getTeam(c.teamId).name]) }] : []),
+          ])
+        }
+      >
+        📤 Поділитися картинкою
+      </button>
       <ul className="space-y-1.5">
         {review.euro.map((e) => (
           <li key={e.id} className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-slate-800 p-3">
