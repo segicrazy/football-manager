@@ -59,7 +59,7 @@ export function Settings({ indexed, state, dispatch, ask, onClose }: Props) {
       const loaded = deserialize(await file.text());
       ask('Імпорт замінить поточний прогрес на дані з файлу. Продовжити?', () => {
         dispatch({ type: 'load', state: loaded });
-        setStatus('Сейв імпортовано ✓');
+        setStatus('Дані імпортовано ✓');
       });
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Не вдалося прочитати файл.');
@@ -69,11 +69,14 @@ export function Settings({ indexed, state, dispatch, ask, onClose }: Props) {
   return (
     <Modal title="Налаштування" onClose={onClose}>
       <button type="button" className="btn w-full" onClick={() => downloadSave(state)}>
-        ⬇ Експорт сейву (.json)
+        ⬇ Експортувати дані (JSON)
       </button>
       <button type="button" className="btn w-full" onClick={() => fileInput.current?.click()}>
-        ⬆ Імпорт сейву (.json)
+        ⬆ Імпортувати дані (JSON)
       </button>
+      <p className="text-xs text-slate-400">
+        В одному файлі: усі сезони та архів, турніри збірних, єврокубки, рейтинги ФІФА й УЄФА, сила команд і турніри конструктора.
+      </p>
       <input
         ref={fileInput}
         type="file"

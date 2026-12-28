@@ -3,6 +3,8 @@ import type { StandingRow } from './standings';
 export type CrestShape = 'shield' | 'circle' | 'hexagon' | 'swiss' | 'diamond';
 export type CrestPattern = 'halves' | 'stripes' | 'hoops' | 'sash' | 'chief';
 
+export type Confederation = 'UEFA' | 'CONMEBOL' | 'CONCACAF' | 'CAF' | 'AFC' | 'OFC';
+
 export interface Team {
   id: string;
   name: string;
@@ -18,6 +20,9 @@ export interface Team {
   logo?: string;
   country?: string;
   division?: string;
+  /** Лише збірні: прапор 4:3 у public/ та конфедерація. */
+  flag?: string;
+  confederation?: Confederation;
 }
 
 export type ZoneId = 'champions' | 'qualification' | 'europe' | 'conference' | 'playoff' | 'relegation';
@@ -74,6 +79,8 @@ export interface Cup {
   names: string[];
   /** true — кожен раунд жеребкується заново; false — переможці йдуть по сітці. */
   redraw: boolean;
+  /** Куди в раунді r стає переможець пари i попереднього раунду (slots[r][i]); типово — на місце i. */
+  slots?: (number[] | null)[];
 }
 
 export interface Season {
@@ -117,7 +124,7 @@ export interface CustomTournament {
 }
 
 /** friendly — задел: товариські матчі ще не створюються. */
-export type Competition = 'league' | 'cup' | 'supercup' | 'friendly';
+export type Competition = 'league' | 'cup' | 'supercup' | 'friendly' | 'euro' | 'national';
 
 /** Зіграний матч будь-якого турніру. round: тур ліги або індекс раунду кубка. */
 export interface GameRecord {
@@ -151,6 +158,72 @@ export interface SeasonSummary {
   games?: GameRecord[];
 }
 
+/** Етап із групами або загальною таблицею (одна група). */
+export interface GroupsStage {
+  kind: 'groups';
+  groups: string[][];
+  matches: Match[];
+  /** Відкритий тур. */
+  round: number;
+}
+
+export interface CupStage {
+  kind: 'cup';
+  cup: Cup;
+}
+
+export type Stage = GroupsStage | CupStage;
+
+/** Матч, уже врахований у рейтингу ФІФА: [господарі, гості, зміна господарів, зміна гостей, рахунок]. */
+export type RatedGame = [string, string, number, number, string];
+
+/** Учасники єврокубка, обрані користувачем. */
+export interface EuroEntries {
+  main: string[];
+  qualifying: string[];
+  /** false — усі 36 команд одразу в основному етапі. */
+  withQualifying: boolean;
+}
+
+/** Багатоетапний турнір: збірні або єврокубок. */
+export interface EventState {
+  id: string;
+  /** Рік фіналу (збірні) або початку сезону (єврокубки). */
+  edition: number;
+  /** Проведені жеребкування за id етапу. */
+  stages: Record<string, Stage>;
+  /** Учасники фінального турніру, обрані без відбору. */
+  field: string[] | null;
+  entries: EuroEntries | null;
+  rated: Record<string, RatedGame>;
+}
+
+export interface EventSummary {
+  eventId: string;
+  edition: number;
+  winnerId: string | null;
+  runnerUpId: string | null;
+  games: GameRecord[];
+}
+
+/** Зміни рейтингу ФІФА відносно стартових балів. */
+export interface FifaRating {
+  /** Лише збірні, чиї бали змінились. */
+  points: Record<string, number>;
+  /** Бали до останнього перерахунку — для стрілок. */
+  before: Record<string, number> | null;
+  /** Тур, результати якого входять в останній перерахунок. */
+  mark: string;
+}
+
+export interface UefaRating {
+  /** Бали завершених у застосунку єврокубків: рік → клуб → бали. */
+  seasons: Record<string, Record<string, number>>;
+  /** Коефіцієнти клубів до останнього перерахунку. */
+  before: Record<string, number> | null;
+  mark: string;
+}
+
 export interface GameState {
   activeLeagueId: string;
   /** Відкритий турнір конструктора; null — реальна країна activeLeagueId. */
@@ -160,4 +233,9 @@ export interface GameState {
   history: SeasonSummary[];
   /** Змінена вручну сила команд; решта — з бази. */
   strengths: Record<string, number>;
+  /** Турніри збірних та єврокубки за id. */
+  events: Record<string, EventState>;
+  eventHistory: EventSummary[];
+  fifa: FifaRating;
+  uefa: UefaRating;
 }

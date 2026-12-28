@@ -79,7 +79,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
         </p>
       )}
 
-      <ul className="grid gap-1.5 lg:grid-cols-2">
+      <ul className="card divide-y divide-slate-800 empty:hidden">
         {visible.map((m) => (
           <MatchCard
             key={m.id}

@@ -1,5 +1,6 @@
 import { DEFAULT_LEAGUE_ID, getLeague, getTeam, registerCustomTeams, teams } from '../data';
 import { countryOf, createSuperFour, superFour } from '../data/countries';
+import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
 import * as cups from '../domain/cup';
 import { createCustom, restartCustom, type CustomDraft } from '../domain/custom';
 import { newId } from '../domain/random';
@@ -7,6 +8,7 @@ import { drawRound, generateSchedule, roundCount } from '../domain/schedule';
 import { seasonTable, summarizeSeason, superCupPair, superCupTie } from '../domain/season';
 import { generatePenalties, generateScore } from '../domain/simulate';
 import type { Cup, CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
+import { reduceEvent, type EventAction } from './events';
 
 export type Action =
   | { type: 'openCountry'; leagueId: string }
@@ -43,6 +45,7 @@ export type Action =
   | { type: 'superAutoPens' }
   | { type: 'setStrength'; teamId: string; value: number | null }
   | { type: 'newSeason' }
+  | EventAction
   | { type: 'load'; state: GameState };
 
 /** Пара Суперкубка перед стартом сезону: за минулим сезоном або реальна стартова. */
@@ -78,6 +81,10 @@ export function initialState(): GameState {
     customs: [],
     history: [],
     strengths: {},
+    events: {},
+    eventHistory: [],
+    fifa: { points: {}, before: null, mark: '' },
+    uefa: { seasons: {}, before: null, mark: '' },
   };
 }
 
@@ -107,51 +114,7 @@ export function canPair(matches: readonly Match[], round: number, homeId: string
 export const strengthOf = (state: Pick<GameState, 'strengths'>, teamId: string): number =>
   state.strengths[teamId] ?? getTeam(teamId).strength;
 
-type RandomScore = (homeId: string, awayId: string, neutral?: boolean) => [number, number];
-
-/** Авто-рахунок пари (двоматчевої — обох матчів); одноматчевий фінал — на нейтральному полі. */
-function autoScoreTie(cup: Cup, round: number, slot: number, randomScore: RandomScore): Cup {
-  const tie = cup.rounds[round][slot];
-  const { homeId, awayId } = tie;
-  if (!homeId || !awayId) return cup;
-  const neutral = tie.legs !== 2 && round === cups.finalRound(cup);
-  const [homeGoals, awayGoals] = randomScore(homeId, awayId, neutral);
-  const patch: Partial<Tie> = { homeGoals, awayGoals, homePens: null, awayPens: null };
-  if (tie.legs === 2) [patch.awayGoals2, patch.homeGoals2] = randomScore(awayId, homeId);
-  return cups.setScore(cup, round, slot, patch);
-}
-
-/** Дописує лише порожні матчі протистояння. */
-function completeTie(cup: Cup, round: number, slot: number, randomScore: RandomScore): Cup {
-  const tie = cup.rounds[round][slot];
-  if (!tie.homeId || !tie.awayId) return cup;
-  if (!cups.hasScore(tie)) return autoScoreTie(cup, round, slot, randomScore);
-  if (tie.legs === 2 && tie.homeGoals2 == null && tie.awayGoals2 == null) {
-    const [awayGoals2, homeGoals2] = randomScore(tie.awayId, tie.homeId);
-    return cups.setScore(cup, round, slot, { homeGoals2, awayGoals2 });
-  }
-  return cup;
-}
-
-function autoPensTie(cup: Cup, round: number, slot: number): Cup {
-  if (!cups.isDraw(cup.rounds[round][slot])) return cup;
-  const [homePens, awayPens] = generatePenalties();
-  return cups.setScore(cup, round, slot, { homePens, awayPens });
-}
-
-/** Дограє раунд: за потреби жеребкує порожній, дописує рахунки й пенальті; введене вручну не чіпає. */
-function autoRound(cup: Cup, round: number, randomScore: RandomScore): Cup {
-  const empty = cup.rounds[round].every((t) => t.homeId === null && t.awayId === null);
-  let next = empty ? cups.drawCupRound(cup, round) : cup;
-  for (let slot = 0; slot < cup.rounds[round].length; slot++) {
-    next = completeTie(next, round, slot, randomScore);
-    const tie = next.rounds[round][slot];
-    if (tie.homePens === null && tie.awayPens === null) next = autoPensTie(next, round, slot);
-  }
-  return next;
-}
-
-function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): Cup {
+export function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): Cup {
   switch (action.type) {
     case 'cupSetPair':
       return cups.setPair(cup, action.round, action.slot, action.homeId, action.awayId);
@@ -169,7 +132,7 @@ function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): Cup {
     case 'cupAutoRound':
       return autoRound(cup, action.round, randomScore);
     case 'cupAutoAll':
-      return cup.rounds.reduce((next, _, round) => autoRound(next, round, randomScore), cup);
+      return autoAll(cup, randomScore);
     case 'cupSetLegs':
       return cups.setLegs(cup, action.round, action.legs);
     case 'cupDraw':
@@ -376,6 +339,8 @@ export function reducer(state: GameState, action: Action): GameState {
 
   const randomScore: RandomScore = (homeId, awayId, neutral = false) =>
     generateScore(strengthOf(state, homeId), strengthOf(state, awayId), Math.random, neutral);
+
+  if (action.type === 'event') return reduceEvent(state, action, randomScore);
 
   const custom = activeCustom(state);
   if (custom) {

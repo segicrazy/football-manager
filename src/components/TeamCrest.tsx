@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CrestPattern, CrestShape, Team } from '../domain/types';
 
 const SHAPES: Record<CrestShape, string> = {
@@ -34,8 +34,24 @@ function defaultCrest(id: string): { shape: CrestShape; pattern: CrestPattern } 
 
 export function TeamCrest({ team, size = 32 }: { team: Team; size?: number }) {
   const clip = useId();
-  if (team.logo) {
-    return <img src={`${import.meta.env.BASE_URL}${team.logo}`} alt="" width={size} height={size} className="shrink-0 object-contain" />;
+  // Файлу логотипа може не бути — тоді малюємо емблему з кольорів клубу.
+  const [missing, setMissing] = useState(false);
+  if (team.flag) {
+    // Прапор 4:3 тієї ж ширини, що й емблема: назви в таблицях лишаються на одній лінії.
+    return (
+      <span className="flex shrink-0 items-center" style={{ width: size, height: size }}>
+        <img
+          src={`${import.meta.env.BASE_URL}${team.flag}`}
+          alt=""
+          width={size}
+          height={(size * 3) / 4}
+          className="rounded-[2px] ring-1 ring-white/15"
+        />
+      </span>
+    );
+  }
+  if (team.logo && !missing) {
+    return <img src={`${import.meta.env.BASE_URL}${team.logo}`} alt="" width={size} height={size} onError={() => setMissing(true)} className="shrink-0 object-contain" style={{ width: size, height: size }} />;
   }
   const [primary, secondary] = team.colors;
   const { shape, pattern } = team.crest ?? defaultCrest(team.id);
@@ -53,7 +69,7 @@ export function TeamCrest({ team, size = 32 }: { team: Team; size?: number }) {
       <path d={path} fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth="1.600" />
       {/* На малих розмірах абревіатура нечитабельна — лишаємо тільки кольори. */}
       {size >= 28 && (
-        <text x="20" y="24.500" textAnchor="middle" fontSize="11.500" fontWeight="800" fill="#fff" stroke="#0b1120" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">
+        <text x="20" y="24.500" textAnchor="middle" fontSize="11.500" fontWeight="800" fill="#fff" stroke="#00141e" strokeWidth="3" strokeLinejoin="round" paintOrder="stroke">
           {team.code}
         </text>
       )}

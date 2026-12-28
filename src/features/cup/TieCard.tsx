@@ -29,10 +29,10 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
       <ScoreInput compact value={tie[field] ?? null} label={`${label}: ${name}`} disabled={!ready || locked} onChange={(v) => onScore(field, v)} />
     );
     return (
-      <div className={`flex items-center gap-1.5 ${winner && winner !== teamId ? 'opacity-50' : ''}`}>
+      <div className="flex items-center gap-1.5">
         <button type="button" onClick={onEdit} disabled={!onEdit || locked} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default">
-          {team ? <TeamCrest team={team} size={30} /> : <span className="size-[30px] shrink-0 rounded-full border border-dashed border-slate-600" />}
-          <span className={`truncate text-sm ${winner === teamId && winner ? 'font-bold text-emerald-300' : team ? 'font-medium' : 'text-slate-500'}`}>
+          {team ? <TeamCrest team={team} size={24} /> : <span className="size-6 shrink-0 rounded border border-dashed border-slate-600" />}
+          <span className={`truncate text-sm ${winner && winner === teamId ? 'font-bold' : winner ? 'text-slate-400' : team ? 'font-medium' : 'text-slate-500'}`}>
             {name}
           </span>
         </button>
@@ -75,7 +75,7 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
       )}
       <div className="flex items-center justify-between">
         {locked ? (
-          <p className="min-h-10 content-center px-2 text-[11px] text-slate-500">🔒 Далі вже є рахунок</p>
+          <p className="min-h-10 content-center px-2 text-[11px] text-slate-500">🔒 Далі вже є результат</p>
         ) : (
           <>
             {onEdit ? (

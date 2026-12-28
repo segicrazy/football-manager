@@ -1,10 +1,15 @@
 // Статистика за всі сезони: поточні сезони всіх країн плюс архів. Турніри конструктора входять, лише якщо це ввімкнено.
 import { getLeague } from '../data';
+import { countryOf } from '../data/countries';
+import { eventDef } from '../data/events';
+import { eventGames } from './event';
+import { roundCount } from './schedule';
 import { cupGames, seasonGames } from './season';
+import type { Result } from './standings';
 import type { Competition, CustomTournament, GameRecord, GameState, SeasonSummary } from './types';
 
 export interface GameEntry extends GameRecord {
-  /** Ліга реального сезону або id турніру конструктора. */
+  /** Ліга реального сезону, id турніру конструктора, збірних чи єврокубка. */
   tournamentId: string;
   startYear: number;
 }
@@ -71,7 +76,65 @@ export function allGames(state: GameState): GameEntry[] {
       stamp(seasonGames(getLeague(s.leagueId), s), s.leagueId, s.startYear),
     ),
     ...included(state).flatMap((t) => stamp(customGames(t), t.id, t.startYear)),
+    ...state.eventHistory.flatMap((s) => stamp(s.games, s.eventId, s.edition)),
+    ...Object.values(state.events).flatMap((e) => stamp(eventGames(eventDef(e.id), e), e.id, e.edition)),
   ];
+}
+
+/**
+ * Умовна дата матчу: рік плюс частка сезону. Календарних дат у застосунку немає, тому тур ліги,
+ * раунд кубка та етап єврокубка порівнюються за тим, яку частину свого турніру вони займають.
+ */
+function gameDates(state: GameState, games: readonly GameEntry[]): number[] {
+  const nameOf = (g: GameEntry) => `${g.tournamentId}:${g.startYear}:${g.competition}:${g.stage?.split(' · ')[0] ?? ''}`;
+  const totals = new Map<string, number>();
+  const seen = new Map<string, number>();
+  for (const g of games) {
+    const key = nameOf(g);
+    totals.set(key, Math.max(totals.get(key) ?? 1, g.round + 1));
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  for (const s of Object.values(state.seasons)) {
+    const { cups, superCup } = countryOf(s.leagueId);
+    const prefix = `${s.leagueId}:${s.startYear}:`;
+    totals.set(`${prefix}league:`, roundCount(getLeague(s.leagueId).teamIds.length, 2) + 1);
+    cups.forEach((c) => totals.set(`${prefix}cup:${c.tab}`, s.cups[c.id].rounds.length));
+    if (superCup.format === 'four') totals.set(`${prefix}supercup:Суперкубок`, 1000);
+  }
+  const order = new Map<string, number>();
+  return games.map((g) => {
+    const key = nameOf(g);
+    // Етапи турнірів збірних і єврокубків ідуть у списку підряд.
+    if (g.competition === 'national' || g.competition === 'euro') {
+      const n = (order.get(key) ?? 0) + 1;
+      order.set(key, n);
+      return g.startYear + (g.competition === 'national' ? -1 : 0) + n / (seen.get(key)! + 1);
+    }
+    if (g.competition === 'supercup') {
+      const { superCup } = countryOf(g.tournamentId);
+      return g.startYear + (superCup.format === 'match' && superCup.timing === 'end' ? 0.999 : g.round / 1000);
+    }
+    return g.startYear + (g.competition === 'league' ? g.round : g.round + 1) / (totals.get(key)! + 1);
+  });
+}
+
+export interface FormGame {
+  game: GameEntry;
+  result: Result;
+}
+
+/** Останні матчі команди в усіх турнірах, від старішого до новішого. */
+export function recentGames(state: GameState, teamId: string, limit = 5): FormGame[] {
+  const games = allGames(state).filter((g) => g.homeId === teamId || g.awayId === teamId);
+  const dates = gameDates(state, games);
+  return games
+    .map((game, i) => ({ game, date: dates[i] }))
+    .sort((a, b) => a.date - b.date)
+    .slice(-limit)
+    .map(({ game }) => {
+      const diff = (game.homeGoals - game.awayGoals) * (game.homeId === teamId ? 1 : -1);
+      return { game, result: diff > 0 ? 'W' : diff < 0 ? 'L' : 'D' };
+    });
 }
 
 /** Архіви без списку матчів (створені раніше): з них відомі лише підсумки. */
@@ -79,7 +142,10 @@ export const summaryOnlySeasons = (state: GameState): SeasonSummary[] => state.h
 
 /** Роки всіх сезонів, від новішого. */
 export function seasonYears(state: GameState): number[] {
-  const years = [...state.history, ...Object.values(state.seasons), ...included(state)].map((s) => s.startYear);
+  const years = [
+    ...[...state.history, ...Object.values(state.seasons), ...included(state)].map((s) => s.startYear),
+    ...[...state.eventHistory, ...Object.values(state.events).filter((e) => Object.keys(e.stages).length)].map((e) => e.edition),
+  ];
   return [...new Set(years)].sort((a, b) => b - a);
 }
 

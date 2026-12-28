@@ -2,8 +2,10 @@ import { StandingsTable } from '../../components/StandingsTable';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getLeague, getTeam } from '../../data';
 import { countryOf } from '../../data/countries';
+import { eventDef } from '../../data/events';
+import { editionLabel } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
-import type { SeasonSummary } from '../../domain/types';
+import type { EventSummary, SeasonSummary } from '../../domain/types';
 
 function Winner({ title, teamId }: { title: string; teamId: string | null }) {
   return (
@@ -15,8 +17,8 @@ function Winner({ title, teamId }: { title: string; teamId: string | null }) {
   );
 }
 
-export function HistoryScreen({ history }: { history: SeasonSummary[] }) {
-  if (history.length === 0) {
+export function HistoryScreen({ history, events }: { history: SeasonSummary[]; events: EventSummary[] }) {
+  if (history.length === 0 && events.length === 0) {
     return (
       <p className="card mx-auto max-w-md p-6 text-center text-slate-400">
         Архів порожній. Коли почнете новий сезон (⚙ → «Новий сезон»), підсумки поточного з'являться тут.
@@ -26,6 +28,20 @@ export function HistoryScreen({ history }: { history: SeasonSummary[] }) {
 
   return (
     <ul className="mx-auto max-w-2xl space-y-3">
+      {[...events].reverse().map((e, i) => {
+        const def = eventDef(e.eventId);
+        return (
+          <li key={`${e.eventId}-${e.edition}-${i}`} className="card space-y-3 p-3">
+            <h2 className="font-bold">
+              {def.icon} {def.name} {editionLabel(def, e.edition)}
+            </h2>
+            <div className="grid grid-cols-2 gap-2">
+              <Winner title="Переможець" teamId={e.winnerId} />
+              <Winner title="Фіналіст" teamId={e.runnerUpId} />
+            </div>
+          </li>
+        );
+      })}
       {[...history].reverse().map((s, i) => {
         const country = countryOf(s.leagueId);
         const [main, ...others] = country.cups;

@@ -4,7 +4,7 @@ import { usePaged } from '../../components/ShowMore';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
 import { countryOf } from '../../data/countries';
-import { canClearRound, canDraw, canSetLegs, cupWinner, hasScore, isLocked, roundPool, winnerOf } from '../../domain/cup';
+import { canClearRound, canDraw, canSetLegs, cupWinner, hasScore, isCupDone, isLocked, roundPool, winnerOf } from '../../domain/cup';
 import { isLeagueComplete, superCupTie } from '../../domain/season';
 import type { StandingRow } from '../../domain/standings';
 import type { Cup, League, Season } from '../../domain/types';
@@ -67,11 +67,15 @@ interface BracketProps {
   cupId: string;
   name: string;
   legsChoice?: boolean;
-  dispatch: Dispatch<Action>;
+  /** Етап турніру збірних чи єврокубка: сітку задає регламент, тож пари не перетягують. */
+  stage?: { locked: boolean };
+  dispatch: (action: Extract<Action, { cupId: string }>) => void;
   ask: Ask;
 }
 
-export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: BracketProps) {
+export function Bracket({ cup, cupId, name, legsChoice, stage, dispatch, ask }: BracketProps) {
+  const fixed = stage !== undefined && !cup.redraw;
+  const readOnly = stage?.locked ?? false;
   // Відкриваємо перший раунд, де ще не всі переможці відомі.
   const [round, setRound] = useState(() => {
     const open = cup.rounds.findIndex((ties) => ties.some((t) => !winnerOf(t)));
@@ -101,7 +105,7 @@ export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: Bracket
   const clear = (r: number) =>
     ask(`Очистити раунд «${cup.names[r]}»?`, [
       { label: 'Лише рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: false }) },
-      { label: 'Пари й рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: true }) },
+      ...(fixed ? [] : [{ label: 'Пари й рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: true }) }]),
     ]);
 
   const canAuto = (r: number) => {
@@ -110,14 +114,16 @@ export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: Bracket
     return ties.some((t) => t.homeId && t.awayId && !winnerOf(t));
   };
 
-  const controls = (r: number) => (
+  const controls = (r: number) => !readOnly && (
     <div className="grid grid-cols-2 gap-2">
-      <button type="button" className="btn" disabled={!canDraw(cup, r)} onClick={() => draw(r)}>
-        🔀 Жереб
-      </button>
+      {!fixed && (
+        <button type="button" className="btn" disabled={!canDraw(cup, r)} onClick={() => draw(r)}>
+          🔀 Жереб
+        </button>
+      )}
       <button
         type="button"
-        className="btn btn-primary"
+        className={`btn btn-primary ${fixed ? 'col-span-2' : ''}`}
         disabled={!canAuto(r)}
         onClick={() => dispatch({ type: 'cupAutoRound', cupId, round: r })}
       >
@@ -148,12 +154,12 @@ export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: Bracket
   const card = (r: number, slot: number) => (
     <TieCard
       tie={cup.rounds[r][slot]}
-      locked={isLocked(cup, r, slot)}
+      locked={readOnly || isLocked(cup, r, slot)}
       onScore={(field, value) => dispatch({ type: 'cupSetScore', cupId, round: r, slot, field, value })}
       onAuto={() => dispatch({ type: 'cupAutoScore', cupId, round: r, slot })}
       onAutoPens={() => dispatch({ type: 'cupAutoPens', cupId, round: r, slot })}
       onClear={() => dispatch({ type: 'cupClear', cupId, round: r, slot })}
-      onEdit={() => setEditing({ round: r, slot })}
+      onEdit={fixed ? undefined : () => setEditing({ round: r, slot })}
     />
   );
 
@@ -170,17 +176,19 @@ export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: Bracket
         </div>
       )}
 
-      <button
-        type="button"
-        className="btn mx-auto flex w-full max-w-md"
-        disabled={!!winner}
-        onClick={() => dispatch({ type: 'cupAutoAll', cupId })}
-      >
-        ⏩ Дограти весь турнір
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="btn mx-auto flex w-full max-w-md"
+          disabled={isCupDone(cup)}
+          onClick={() => dispatch({ type: 'cupAutoAll', cupId })}
+        >
+          ⏩ Дограти весь {stage ? 'етап' : 'турнір'}
+        </button>
+      )}
 
       <div className={`space-y-3 ${tree ? 'lg:hidden' : ''}`}>
-        <div className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-1">
+        <div className="flex gap-1 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-1">
           {cup.names.map((label, r) => (
             <button
               key={r}
@@ -188,7 +196,7 @@ export function Bracket({ cup, cupId, name, legsChoice, dispatch, ask }: Bracket
               type="button"
               aria-pressed={current === r}
               onClick={() => setRound(r)}
-              className={`min-h-10 flex-1 rounded-xl px-2.5 text-xs font-semibold whitespace-nowrap ${current === r ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
+              className={`min-h-10 flex-1 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap ${current === r ? 'bg-emerald-700 text-white' : 'text-slate-400'}`}
             >
               {label.replace(' фіналу', '')}
             </button>

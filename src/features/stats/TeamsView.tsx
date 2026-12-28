@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { usePaged } from '../../components/ShowMore';
 import { TeamCrest } from '../../components/TeamCrest';
-import { getTeam, leagues, teams } from '../../data';
+import { clubs, getTeam, leagues, nations } from '../../data';
 import { COUNTRIES } from '../../data/countries';
+import { EVENTS } from '../../data/events';
+import { CONFEDERATIONS } from '../../data/nations';
 import { seasonLabel } from '../../domain/season';
 import { computeTeamStats, seasonYears, statsOwnTeams, summaryOnlySeasons, type StatsFilter, type TeamStats } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
@@ -33,8 +36,12 @@ const COMPETITIONS: { id: StatsFilter['competition']; label: string }[] = [
   { id: 'league', label: 'Ліга' },
   { id: 'cup', label: 'Кубки' },
   { id: 'supercup', label: 'Суперкубок' },
+  { id: 'euro', label: 'Єврокубки' },
+  { id: 'national', label: 'Турніри збірних' },
   { id: 'friendly', label: 'Товариські' },
 ];
+
+const NATIONS = 'nations';
 
 /** Для тексту зручніше за зростанням, для чисел — за спаданням. */
 const isText = (key: SortKey) => key === 'name' || key === 'country' || key === 'league';
@@ -48,9 +55,14 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
 
   const [country, setCountry] = useState(() => COUNTRIES.find((c) => c.leagueId === state.activeLeagueId)?.id ?? 'all');
   // Власні команди видно разом з «усіма» або в окремій групі.
-  const ids = [...teams.values(), ...statsOwnTeams(state)]
-    .filter((t) => country === 'all' || (t.country ?? 'own') === country)
-    .map((t) => t.id);
+  // Збірні — окремо від клубів: «Усі країни» лишаються клубними.
+  const list =
+    country === NATIONS
+      ? nations
+      : CONFEDERATIONS.some((c) => c.id === country)
+        ? nations.filter((t) => t.confederation === country)
+        : [...clubs, ...statsOwnTeams(state)].filter((t) => country === 'all' || (t.country ?? 'own') === country);
+  const ids = list.map((t) => t.id);
   const stats = computeTeamStats(state, ids, filter);
   const rows = [...stats].map(([id, s]) => ({ team: getTeam(id), league: leagueOf(id), strength: strengthOf(state, id), stats: s }));
 
@@ -71,6 +83,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
     return (reversed ? -main : main) || byName(a, b);
   });
 
+  const { visible, more } = usePaged(rows, `${country}:${sort.key}:${sort.reversed}`);
   const sortBy = (key: SortKey) => setSort((s) => ({ key, reversed: s.key === key ? !s.reversed : false }));
   const ascending = isText(sort.key) !== sort.reversed;
   const legacy = summaryOnlySeasons(state).length;
@@ -79,12 +92,22 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
     <div className="fade-in space-y-3">
       <div className="grid grid-cols-2 gap-2">
         <select className="field col-span-2 w-full" aria-label="Країна" value={country} onChange={(e) => setCountry(e.target.value)}>
-          <option value="all">Усі країни</option>
-          {COUNTRIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
+          <option value="all">Усі клуби</option>
+          <optgroup label="Клуби">
+            {COUNTRIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Збірні">
+            <option value={NATIONS}>Усі збірні</option>
+            {CONFEDERATIONS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.id})
+              </option>
+            ))}
+          </optgroup>
           {statsOwnTeams(state).length > 0 && <option value="own">Власні команди</option>}
         </select>
         <select
@@ -98,6 +121,13 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
             {COUNTRIES.map((c) => (
               <option key={c.id} value={c.leagueId}>
                 {c.name}: ліга й кубки
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Збірні та єврокубки">
+            {EVENTS.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
               </option>
             ))}
           </optgroup>
@@ -186,7 +216,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ team, league, strength, stats: s }) => (
+            {visible.map(({ team, league, strength, stats: s }) => (
               <tr key={team.id} onClick={() => onTeam(team.id)} className="cursor-pointer border-t border-slate-800/80 hover:bg-slate-800/60">
                 <td className="sticky left-0 z-[1] bg-slate-900 py-1 pr-1 pl-2">
                   <button type="button" className="flex items-center gap-1.5 text-left">
@@ -211,6 +241,7 @@ export function TeamsView({ state, onTeam }: { state: GameState; onTeam: (teamId
           </tbody>
         </table>
       </div>
+      {more}
       <p className="text-xs text-slate-500">Матч, вирішений серією пенальті, тут рахується як нічия.</p>
     </div>
   );

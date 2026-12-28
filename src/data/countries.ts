@@ -251,10 +251,3 @@ export function countryOf(leagueId: string): CountryDef {
   if (!country) throw new Error(`Невідома країна ліги: ${leagueId}`);
   return country;
 }
-
-/** Задел: турніри збірних з'являться пізніше. */
-export const NATIONAL_TOURNAMENTS = [
-  { id: 'world-cup', icon: '🌍', name: 'Чемпіонат світу' },
-  { id: 'euro', icon: '⭐', name: 'Чемпіонат Європи (Євро)' },
-  { id: 'nations-league', icon: '🛡', name: 'Ліга націй УЄФА' },
-];

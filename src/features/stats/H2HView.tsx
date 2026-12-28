@@ -1,6 +1,7 @@
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
 import { COUNTRIES } from '../../data/countries';
+import { CONFEDERATIONS } from '../../data/nations';
 import { stageName } from '../../domain/cup';
 import { seasonLabel } from '../../domain/season';
 import { headToHead, statsOwnTeams, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
@@ -19,6 +20,11 @@ function stage(g: GameEntry): string {
       return 'Суперкубок';
     case 'friendly':
       return 'Товариський матч';
+    // Турніри збірних і єврокубки завжди мають назву етапу.
+    case 'euro':
+      return 'Єврокубки';
+    case 'national':
+      return 'Збірні';
   }
 }
 
@@ -44,7 +50,8 @@ export function H2HView({ state, a: savedA, b: savedB, onChange }: Props) {
   const b = known(savedB);
   const groups = [
     ...COUNTRIES.map((c) => ({ label: c.name, list: options.filter((t) => t.country === c.id) })),
-    { label: 'Власні команди', list: options.filter((t) => !t.country) },
+    ...CONFEDERATIONS.map((c) => ({ label: `Збірні · ${c.name}`, list: options.filter((t) => t.confederation === c.id) })),
+    { label: 'Власні команди', list: options.filter((t) => !t.country && !t.confederation) },
   ].filter((g) => g.list.length > 0);
 
   const select = (label: string, value: string, other: string, set: (id: string) => void) => (

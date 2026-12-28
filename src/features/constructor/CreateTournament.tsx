@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Modal } from '../../components/Modal';
 import { TeamCrest } from '../../components/TeamCrest';
-import { teams as baseTeams } from '../../data';
+import { clubs, nations, teams as baseTeams } from '../../data';
 import { COUNTRIES } from '../../data/countries';
-import { NATIONS } from '../../data/nations';
+import { CONFEDERATIONS } from '../../data/nations';
 import { CUP_SIZES, MAX_TEAMS, MIN_TEAMS, type CustomDraft } from '../../domain/custom';
 import { newId, shuffle } from '../../domain/random';
 import type { Category, Team } from '../../domain/types';
@@ -13,14 +13,6 @@ interface Props {
   onCreate: (draft: CustomDraft) => void;
   onClose: () => void;
 }
-
-const nationTeam = ([name, code, strength, primary, secondary]: (typeof NATIONS)[number]): Team => ({
-  id: `own-${newId()}`,
-  name,
-  code,
-  strength,
-  colors: [primary, secondary],
-});
 
 const COLORS = ['#c8102e', '#0b4ea2', '#0f7a3d', '#f47a20', '#5b2a86', '#111111', '#ffcd00', '#7a263a'];
 
@@ -66,6 +58,7 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
   const [cupSize, setCupSize] = useState(8);
   const [search, setSearch] = useState('');
   const [country, setCountry] = useState(COUNTRIES[0].id);
+  const [confederation, setConfederation] = useState<string>(CONFEDERATIONS[0].id);
   const [draft, setDraft] = useState({ name: '', code: '', color: '#10b981', strength: '60' });
 
   const cup = format === 'cup';
@@ -106,29 +99,18 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
   const fill = () => {
     const need = goal - count;
     if (need <= 0) return setSelected(selected.slice(0, goal));
-    let ids: string[] = [];
-    let added: Team[] = [];
-    if (category === 'clubs') {
-      ids = shuffle([...baseTeams.keys()].filter((id) => !chosen.has(id))).slice(0, need);
-    } else {
-      const used = new Set(selected.map((id) => lookup(id).name));
-      added = shuffle(NATIONS.filter(([title]) => !used.has(title))).slice(0, need).map(nationTeam);
-    }
-    const missing = need - ids.length - added.length;
-    added = [...added, ...Array.from({ length: missing }, (_, i) => generatedTeam(category, own.length + added.length + i + 1))];
+    const pool = (category === 'clubs' ? clubs : nations).map((t) => t.id);
+    const ids = shuffle(pool.filter((id) => !chosen.has(id))).slice(0, need);
+    const added = Array.from({ length: need - ids.length }, (_, i) => generatedTeam(category, own.length + i + 1));
     setOwn((list) => [...list, ...added]);
     setSelected([...selected, ...ids, ...added.map((t) => t.id)]);
   };
 
   const query = search.trim().toLowerCase();
-  const base =
-    category === 'clubs'
-      ? [...baseTeams.values()]
-          .filter((t) => (query ? t.name.toLowerCase().includes(query) : t.country === country))
-          .sort((a, b) => a.name.localeCompare(b.name, 'uk'))
-      : [];
-  const nations = category === 'national' ? NATIONS.filter(([title]) => title.toLowerCase().includes(query)) : [];
-  const nationIds = new Map(selected.map((id) => [lookup(id).name, id]));
+  const inFilter = (t: Team) => (category === 'clubs' ? t.country === country : t.confederation === confederation);
+  const base = (category === 'clubs' ? clubs : nations)
+    .filter((t) => (query ? t.name.toLowerCase().includes(query) : inFilter(t)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
 
   const chip = (key: string, team: Team, active: boolean, onClick: () => void) => (
     <li key={key}>
@@ -240,6 +222,15 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
         <summary className="min-h-10 cursor-pointer content-center text-sm font-semibold">Обрати з бази</summary>
         <div className="space-y-2 pt-2">
           <input className="field w-full" placeholder="Пошук" aria-label="Пошук команди" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {category === 'national' && !query && (
+            <select className="field w-full" aria-label="Конфедерація" value={confederation} onChange={(e) => setConfederation(e.target.value)}>
+              {CONFEDERATIONS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.id})
+                </option>
+              ))}
+            </select>
+          )}
           {category === 'clubs' && !query && (
             <select className="field w-full" aria-label="Країна бази" value={country} onChange={(e) => setCountry(e.target.value)}>
               {COUNTRIES.map((c) => (
@@ -251,15 +242,6 @@ export function CreateTournament({ category: initial, onCreate, onClose }: Props
           )}
           <ul className="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto">
             {base.map((t) => chip(t.id, t, chosen.has(t.id), () => toggle(t.id)))}
-            {nations.map((nation) => {
-              const id = nationIds.get(nation[0]);
-              const team = nationTeam(nation);
-              return chip(nation[0], team, id !== undefined, () => {
-                if (id) return toggle(id);
-                setOwn((list) => [...list, team]);
-                toggle(team.id);
-              });
-            })}
           </ul>
         </div>
       </details>

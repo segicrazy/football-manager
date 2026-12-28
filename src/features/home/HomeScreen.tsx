@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { COUNTRIES, NATIONAL_TOURNAMENTS } from '../../data/countries';
-import { getLeague } from '../../data';
+import { COUNTRIES } from '../../data/countries';
+import { EVENTS } from '../../data/events';
+import { getLeague, getTeam } from '../../data';
+import { editionLabel, eventWinner, isStageDone, type EventDef } from '../../domain/event';
 import { firstUnfinishedRound, seasonLabel } from '../../domain/season';
 import type { Category, CustomTournament, GameState } from '../../domain/types';
+import { eventOf } from '../../state/events';
 import { totalRounds } from '../../state/reducer';
 
 export type HomeMode = 'real' | 'custom';
@@ -17,6 +20,8 @@ interface Props {
   onSelect: (selection: HomeSelection) => void;
   onLeague: (leagueId: string) => void;
   onCup: (leagueId: string, view: string) => void;
+  onEvent: (eventId: string) => void;
+  onRankings: () => void;
   onCustom: (tournament: CustomTournament) => void;
   onDelete: (tournament: CustomTournament) => void;
   onCreate: () => void;
@@ -48,10 +53,18 @@ function Entry({ icon, name, hint, badge, onClick }: { icon: string; name: strin
   );
 }
 
-export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCustom, onDelete, onCreate }: Props) {
+export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEvent, onRankings, onCustom, onDelete, onCreate }: Props) {
   const [open, setOpen] = useState<string>(state.activeLeagueId);
   const { mode, category } = selection;
   const customs = state.customs.filter((c) => c.category === category);
+
+  const eventEntry = (def: EventDef) => {
+    const event = eventOf(state, def.id);
+    const winner = eventWinner(def, event);
+    const active = def.stages.findLast((s) => event.stages[s.id] && !isStageDone(event.stages[s.id]));
+    const progress = winner ? `🏆 ${getTeam(winner).name}` : active ? active.name : Object.keys(event.stages).length ? 'Триває' : def.format;
+    return <Entry key={def.id} icon={def.icon} name={`${def.name} ${editionLabel(def, event.edition)}`} hint={progress} onClick={() => onEvent(def.id)} />;
+  };
 
   return (
     <div className="mx-auto max-w-md space-y-3 pt-1">
@@ -71,6 +84,22 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCust
           Збірні
         </button>
       </div>
+
+      {mode === 'real' && (
+        <Entry
+          icon="📊"
+          name="Рейтинги"
+          hint={category === 'clubs' ? 'Коефіцієнти УЄФА (клуби) і рейтинг ФІФА' : 'Рейтинг ФІФА (збірні) і коефіцієнти УЄФА'}
+          onClick={onRankings}
+        />
+      )}
+
+      {mode === 'real' && category === 'clubs' && (
+        <section className="card space-y-1.5 p-2" aria-label="Єврокубки">
+          <h2 className="px-1 pt-1 font-bold">Єврокубки</h2>
+          {EVENTS.filter((e) => e.kind === 'euro').map(eventEntry)}
+        </section>
+      )}
 
       {mode === 'real' && category === 'clubs' &&
         COUNTRIES.map((country) => {
@@ -112,10 +141,7 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onCust
 
       {mode === 'real' && category === 'national' && (
         <section className="card space-y-1.5 p-2" aria-label="Турніри збірних">
-          {NATIONAL_TOURNAMENTS.map((t) => (
-            <Entry key={t.id} icon={t.icon} name={t.name} hint="Незабаром" />
-          ))}
-          <p className="px-1 pt-1 text-xs text-slate-400">Поки що турнір збірних можна створити в «Конструкторі».</p>
+          {EVENTS.filter((e) => e.kind === 'national').map(eventEntry)}
         </section>
       )}
 

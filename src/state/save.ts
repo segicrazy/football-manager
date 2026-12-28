@@ -1,26 +1,33 @@
 // Єдине місце, що знає формат сейву та де він лежить (IndexedDB).
 import { leagues, registerCustomTeams, teams } from '../data';
 import { countryOf } from '../data/countries';
+import { eventDef, isEventId } from '../data/events';
 import { MAX_TEAMS, MIN_TEAMS } from '../domain/custom';
 import { scheduleId } from '../domain/schedule';
-import type { CustomTournament, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
+import type { CustomTournament, EventState, EventSummary, GameRecord, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { customTeamsOf, initialState } from './reducer';
 import { idbStore, localStore, type Store } from './storage';
 
 const APP = 'football-manager';
-/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. */
-const VERSION = 5;
+/** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. 6: турніри збірних, єврокубки, рейтинги, стислі архіви. */
+const VERSION = 6;
 const STORAGE_KEY = `${APP}:save`;
 
 export function serialize(state: GameState, indent = 2): string {
-  const packed = { ...state, customs: state.customs.map(packMatches) };
+  const packed = {
+    ...state,
+    customs: state.customs.map((t) => packMatches(t, t.teamIds)),
+    history: state.history.map(packGames),
+    events: Object.fromEntries(Object.entries(state.events).map(([id, e]) => [id, mapGroupStages(e, (s) => packMatches(s, (s.groups as string[][]).flat()))])),
+    eventHistory: state.eventHistory.map(packGames),
+  };
   return JSON.stringify({ app: APP, version: VERSION, savedAt: new Date().toISOString(), state: packed }, null, indent);
 }
 
-// Великий турнір — це десятки тисяч матчів, а місце в localStorage обмежене: матч конструктора
-// зберігається масивом [тур, номер господарів, номер гостей, голи, голи, id?].
-function packMatches(t: CustomTournament) {
-  const index = new Map(t.teamIds.map((id, i) => [id, i]));
+// Великий турнір — це десятки тисяч матчів, тому матч зберігається масивом
+// [тур, номер господарів, номер гостей, голи, голи, id?]; номери — у списку команд турніру.
+function packMatches<T extends { matches: Match[] }>(t: T, teamIds: readonly string[]) {
+  const index = new Map(teamIds.map((id, i) => [id, i]));
   return {
     ...t,
     matches: t.matches.map((m) => {
@@ -30,9 +37,9 @@ function packMatches(t: CustomTournament) {
   };
 }
 
-function unpackMatches(t: unknown): unknown {
-  if (!isObject(t) || !Array.isArray(t.matches) || !Array.isArray(t.teamIds)) return t;
-  const ids = t.teamIds as string[];
+function unpackMatches(t: unknown, teamIds?: unknown): unknown {
+  const ids = teamIds ?? (isObject(t) ? t.teamIds : null);
+  if (!isObject(t) || !Array.isArray(t.matches) || !Array.isArray(ids)) return t;
   return {
     ...t,
     matches: t.matches.map((row) => {
@@ -43,6 +50,50 @@ function unpackMatches(t: unknown): unknown {
       return { id: id ?? scheduleId(round, homeId, awayId), round, homeId, awayId, homeGoals, awayGoals };
     }),
   };
+}
+
+/** Застосовує fn до етапів турніру з групами; плей-оф малий і зберігається як є. */
+function mapGroupStages(event: unknown, fn: (stage: Obj & { matches: Match[] }) => unknown): unknown {
+  if (!isObject(event) || !isObject(event.stages)) return event;
+  const stages = Object.entries(event.stages).map(([id, s]) => [id, isObject(s) && s.kind === 'groups' ? fn(s as never) : s]);
+  return { ...event, stages: Object.fromEntries(stages) };
+}
+
+// Архівні матчі: команди й назви турнірів — у словниках, матч — рядок чисел.
+function packGames<T extends { games?: GameRecord[] }>(summary: T) {
+  if (!summary.games) return summary;
+  const teamIds: string[] = [];
+  const stages: string[] = [];
+  const numbers = new Map<string, number>();
+  const index = (list: string[], prefix: string, value: string) => {
+    const key = prefix + value;
+    if (!numbers.has(key)) numbers.set(key, list.push(value) - 1);
+    return numbers.get(key)!;
+  };
+  const rows = summary.games.map((g) => [
+    COMPETITIONS.indexOf(g.competition),
+    g.round,
+    index(teamIds, 't:', g.homeId),
+    index(teamIds, 't:', g.awayId),
+    g.homeGoals,
+    g.awayGoals,
+    ...(g.stage === undefined ? [-1] : [index(stages, 's:', g.stage)]),
+    ...(g.homePens === null ? [] : [g.homePens, g.awayPens]),
+  ]);
+  return { ...summary, games: { teamIds, stages, rows } };
+}
+
+function unpackGames(summary: unknown): unknown {
+  if (!isObject(summary) || !isObject(summary.games)) return summary;
+  const { teamIds, stages, rows } = summary.games;
+  if (!Array.isArray(teamIds) || !Array.isArray(stages) || !Array.isArray(rows)) return summary;
+  const games = rows.map((row) => {
+    if (!Array.isArray(row)) return row;
+    const [competition, round, home, away, homeGoals, awayGoals, stage, homePens = null, awayPens = null] = row;
+    const game = { competition: COMPETITIONS[competition], round, homeId: teamIds[home], awayId: teamIds[away], homeGoals, awayGoals, homePens, awayPens };
+    return stage === -1 ? game : { ...game, stage: stages[stage] };
+  });
+  return { ...summary, games };
 }
 
 type Obj = Record<string, unknown>;
@@ -79,11 +130,12 @@ function isTie(v: unknown): v is Tie {
   );
 }
 
-const COMPETITIONS = ['league', 'cup', 'supercup', 'friendly'];
+// Порядок — частина формату сейву: нові типи лише в кінець.
+const COMPETITIONS: GameRecord['competition'][] = ['league', 'cup', 'supercup', 'friendly', 'euro', 'national'];
 
 const isGame = (v: unknown) =>
   isObject(v) &&
-  COMPETITIONS.includes(v.competition as string) &&
+  COMPETITIONS.includes(v.competition as GameRecord['competition']) &&
   Number.isInteger(v.round) &&
   isTeam(v.homeId) &&
   isTeam(v.awayId) &&
@@ -102,7 +154,9 @@ const isCup = (v: unknown) =>
   Array.isArray(v.names) &&
   v.names.length === v.rounds.length &&
   v.names.every((n) => typeof n === 'string') &&
-  typeof v.redraw === 'boolean';
+  typeof v.redraw === 'boolean' &&
+  (v.slots === undefined ||
+    (Array.isArray(v.slots) && v.slots.every((list) => list === null || (Array.isArray(list) && list.every(Number.isInteger)))));
 
 const isTeamData = (v: unknown) =>
   isObject(v) &&
@@ -180,6 +234,57 @@ function isSummary(v: unknown): v is SeasonSummary {
   );
 }
 
+const isTeamList = (v: unknown) => Array.isArray(v) && v.every(isTeam);
+const isPoints = (v: unknown) => isObject(v) && Object.entries(v).every(([id, points]) => isTeam(id) && Number.isFinite(points));
+
+const isStage = (v: unknown) =>
+  isObject(v) &&
+  (v.kind === 'groups'
+    ? Array.isArray(v.groups) && v.groups.every(isTeamList) && Array.isArray(v.matches) && v.matches.every(isMatch) && isRound(v.round)
+    : v.kind === 'cup' && isCup(v.cup));
+
+function isEvent(v: unknown, id: string): v is EventState {
+  if (!isObject(v) || v.id !== id || !isEventId(id) || !isObject(v.stages) || !isObject(v.rated)) return false;
+  const known = new Set(eventDef(id).stages.map((s) => s.id));
+  const { entries } = v;
+  return (
+    Number.isInteger(v.edition) &&
+    Object.entries(v.stages).every(([stage, data]) => known.has(stage) && isStage(data)) &&
+    (v.field === null || isTeamList(v.field)) &&
+    (eventDef(id).kind === 'euro'
+      ? isObject(entries) && isTeamList(entries.main) && isTeamList(entries.qualifying) && typeof entries.withQualifying === 'boolean'
+      : entries === null) &&
+    Object.values(v.rated).every(
+      (r) => Array.isArray(r) && r.length === 5 && isTeam(r[0]) && isTeam(r[1]) && Number.isFinite(r[2]) && Number.isFinite(r[3]) && typeof r[4] === 'string',
+    )
+  );
+}
+
+const isEventSummary = (v: unknown): v is EventSummary =>
+  isObject(v) &&
+  typeof v.eventId === 'string' &&
+  isEventId(v.eventId) &&
+  Number.isInteger(v.edition) &&
+  isTeamOrNull(v.winnerId) &&
+  isTeamOrNull(v.runnerUpId) &&
+  Array.isArray(v.games) &&
+  v.games.every(isGame);
+
+const hasRatings = (state: Obj) => {
+  const { fifa, uefa } = state;
+  return (
+    isObject(fifa) &&
+    isPoints(fifa.points) &&
+    (fifa.before === null || isPoints(fifa.before)) &&
+    typeof fifa.mark === 'string' &&
+    isObject(uefa) &&
+    isObject(uefa.seasons) &&
+    Object.values(uefa.seasons).every(isPoints) &&
+    (uefa.before === null || isPoints(uefa.before)) &&
+    typeof uefa.mark === 'string'
+  );
+};
+
 /** Доповнює сейв версії 1 (лише чемпіонат) полями версії 2. */
 function migrateV1(state: unknown): unknown {
   if (!isObject(state) || !isObject(state.seasons)) return state;
@@ -223,6 +328,13 @@ function migrateV4(state: unknown): unknown {
   return { ...state, customs };
 }
 
+/** Версія 5 → 6: турнірів збірних, єврокубків і рейтингів ще не було. */
+function migrateV5(state: unknown): unknown {
+  if (!isObject(state)) return state;
+  const { events, eventHistory, fifa, uefa } = initialState();
+  return { ...state, events, eventHistory, fifa, uefa };
+}
+
 /** Розбирає сейв; кидає Error із зрозумілим текстом, якщо файл не підходить. */
 export function deserialize(text: string): GameState {
   let data: unknown;
@@ -232,14 +344,24 @@ export function deserialize(text: string): GameState {
     throw new Error('Файл не є коректним JSON.');
   }
   if (!isObject(data) || data.app !== APP) throw new Error('Це не сейв футбольного менеджера.');
-  if (![1, 2, 3, 4, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
+  if (![1, 2, 3, 4, 5, VERSION].includes(data.version as number)) throw new Error('Непідтримувана версія сейву.');
   const version = data.version as number;
   let state = data.state;
   if (version === 1) state = migrateV1(state);
   if (version <= 2) state = migrateV2(state);
   if (version <= 3) state = migrateV3(state);
   if (version <= 4) state = migrateV4(state);
-  if (isObject(state) && Array.isArray(state.customs)) state = { ...state, customs: state.customs.map(unpackMatches) };
+  if (version <= 5) state = migrateV5(state);
+  if (isObject(state) && Array.isArray(state.customs)) state = { ...state, customs: state.customs.map((t) => unpackMatches(t)) };
+  if (isObject(state) && Array.isArray(state.history)) state = { ...state, history: state.history.map(unpackGames) };
+  if (isObject(state) && Array.isArray(state.eventHistory)) state = { ...state, eventHistory: state.eventHistory.map(unpackGames) };
+  if (isObject(state) && isObject(state.events)) {
+    const events = Object.entries(state.events).map(([id, e]) => [
+      id,
+      mapGroupStages(e, (s) => unpackMatches(s, Array.isArray(s.groups) ? s.groups.flat() : null)),
+    ]);
+    state = { ...state, events: Object.fromEntries(events) };
+  }
 
   const customs = isObject(state) && Array.isArray(state.customs) ? state.customs : [];
   const own = customs.flatMap((c) => (isObject(c) && Array.isArray(c.teams) ? c.teams : []));
@@ -256,6 +378,11 @@ export function deserialize(text: string): GameState {
     !(state.activeCustomId === null || state.customs.some((c) => c.id === state.activeCustomId)) ||
     !Array.isArray(state.history) ||
     !state.history.every(isSummary) ||
+    !isObject(state.events) ||
+    !Object.entries(state.events).every(([id, e]) => isEvent(e, id)) ||
+    !Array.isArray(state.eventHistory) ||
+    !state.eventHistory.every(isEventSummary) ||
+    !hasRatings(state) ||
     !isObject(state.strengths) ||
     !Object.entries(state.strengths).every(
       ([id, v]) => isTeam(id) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 100,

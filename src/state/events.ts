@@ -1,0 +1,236 @@
+// Дії з турнірами збірних і єврокубками та перерахунок рейтингів після кожної зміни.
+import { eventDef, EVENTS } from '../data/events';
+import { autoAll, type RandomScore } from '../domain/autoplay';
+import {
+  canDrawStage,
+  createEvent,
+  eventGames,
+  eventRunnerUp,
+  eventWinner,
+  isStageDone,
+  isStageLocked,
+  isStageUsed,
+  removeStage,
+  stageRounds,
+  syncThirdPlace,
+  type DrawContext,
+  type EventDef,
+} from '../domain/event';
+import { euroPoints, fifaPoints, syncFifa, uefaTotals } from '../domain/ratings';
+import type { EuroEntries, EventState, GameState, GroupsStage, Stage } from '../domain/types';
+import { getTeam } from '../data';
+import { reduceCup, type Action } from './reducer';
+
+export type EventOp =
+  | { type: 'draw'; stage: string }
+  /** Скасовує жереб етапу разом з усіма наступними. */
+  | { type: 'undraw'; stage: string }
+  | { type: 'setRound'; stage: string; round: number }
+  | { type: 'score'; stage: string; id: string; side: 'home' | 'away'; goals: number | null }
+  | { type: 'clearScore'; stage: string; id: string }
+  | { type: 'autoScore'; stage: string; ids: string[] }
+  | { type: 'clearRound'; stage: string; round: number }
+  | { type: 'autoStage'; stage: string }
+  /** Будь-яка кубкова дія над етапом плей-оф. */
+  | { type: 'cup'; stage: string; action: Extract<Action, { cupId: string }> }
+  | { type: 'autoQualifying' }
+  | { type: 'autoAll' }
+  /** Без відбору: учасники фінального турніру за рейтингом. */
+  | { type: 'fillByRating' }
+  | { type: 'entries'; entries: EuroEntries }
+  | { type: 'reset' }
+  | { type: 'newEdition' };
+
+export interface EventAction {
+  type: 'event';
+  id: string;
+  op: EventOp;
+}
+
+export const eventOf = (state: GameState, id: string): EventState => state.events[id] ?? createEvent(eventDef(id));
+
+/** Рейтинг для посіву; рівні бали розводить сила команди. */
+export function seedRating(state: GameState, def: EventDef): (id: string) => number {
+  const totals = def.kind === 'euro' ? uefaTotals(state) : null;
+  return (id) => (totals ? (totals[id] ?? 0) : fifaPoints(state, id)) + getTeam(id).strength / 1000;
+}
+
+const setStage = (event: EventState, id: string, stage: Stage): EventState => ({ ...event, stages: { ...event.stages, [id]: stage } });
+
+/** Дописує рахунки лише там, де їх зовсім немає. */
+function autoGroups(stage: GroupsStage, randomScore: RandomScore, include: (id: string, round: number) => boolean): GroupsStage {
+  return {
+    ...stage,
+    matches: stage.matches.map((m) => {
+      if (m.homeGoals !== null || m.awayGoals !== null || !include(m.id, m.round)) return m;
+      const [homeGoals, awayGoals] = randomScore(m.homeId, m.awayId);
+      return { ...m, homeGoals, awayGoals };
+    }),
+  };
+}
+
+const autoStage = (stage: Stage, randomScore: RandomScore): Stage =>
+  stage.kind === 'cup' ? { kind: 'cup', cup: autoAll(stage.cup, randomScore) } : autoGroups(stage, randomScore, () => true);
+
+function reduceStage(event: EventState, stage: Stage, op: EventOp & { stage: string }, randomScore: RandomScore): EventState {
+  if (op.type === 'autoStage') return setStage(event, op.stage, autoStage(stage, randomScore));
+  if (stage.kind === 'cup') {
+    if (op.type !== 'cup') return event;
+    const cup = reduceCup(stage.cup, op.action, randomScore);
+    return cup === stage.cup ? event : setStage(event, op.stage, { kind: 'cup', cup });
+  }
+
+  const update = (next: Partial<GroupsStage>) => setStage(event, op.stage, { ...stage, ...next });
+  const wipe = { homeGoals: null, awayGoals: null };
+  switch (op.type) {
+    case 'score':
+      return update({
+        matches: stage.matches.map((m) => (m.id === op.id ? { ...m, [op.side === 'home' ? 'homeGoals' : 'awayGoals']: op.goals } : m)),
+      });
+    case 'clearScore':
+      return update({ matches: stage.matches.map((m) => (m.id === op.id ? { ...m, ...wipe } : m)) });
+    case 'clearRound':
+      return update({ matches: stage.matches.map((m) => (m.round === op.round ? { ...m, ...wipe } : m)) });
+    case 'autoScore': {
+      const ids = new Set(op.ids);
+      return setStage(event, op.stage, autoGroups(stage, randomScore, (id) => ids.has(id)));
+    }
+    default:
+      return event;
+  }
+}
+
+/** Тур, до якого належить дія: рейтинги порівнюються зі станом перед ним. */
+function markOf(event: EventState, op: EventOp): string {
+  const base = `${event.id}:${event.edition}:`;
+  if (!('stage' in op)) return `${base}${op.type}:${Date.now()}`;
+  const stage = event.stages[op.stage];
+  const round =
+    op.type === 'cup' && 'round' in op.action
+      ? op.action.round
+      : op.type === 'clearRound'
+        ? op.round
+        : op.type === 'score' || op.type === 'clearScore'
+          ? stage?.kind === 'groups' && stage.matches.find((m) => m.id === op.id)?.round
+          : op.type === 'autoScore'
+            ? stage?.kind === 'groups' && stage.matches.find((m) => m.id === op.ids[0])?.round
+            : `${op.type}:${Date.now()}`;
+  return `${base}${op.stage}:${round}`;
+}
+
+export function reduceEvent(state: GameState, { id, op }: EventAction, randomScore: RandomScore): GameState {
+  const def = eventDef(id);
+  const current = eventOf(state, id);
+  const mark = markOf(current, op);
+
+  /** Записує турнір і узгоджує з ним рейтинги. */
+  const commit = (from: GameState, changed: EventState, moment = mark): GameState => {
+    const event = syncThirdPlace(def, changed);
+    if (def.kind === 'national') {
+      const synced = syncFifa(event, from.fifa.points);
+      const events = { ...from.events, [id]: synced.event };
+      if (synced.points === from.fifa.points) return { ...from, events };
+      const before = from.fifa.mark === moment ? from.fifa.before : from.fifa.points;
+      return { ...from, events, fifa: { points: synced.points, before, mark: moment } };
+    }
+    const next = { ...from, events: { ...from.events, [id]: event } };
+    const old = uefaTotals(from);
+    const totals = uefaTotals(next);
+    if (Object.keys({ ...old, ...totals }).every((team) => (old[team] ?? 0) === (totals[team] ?? 0))) return next;
+    const before = from.uefa.mark === moment ? from.uefa.before : old;
+    return { ...next, uefa: { ...from.uefa, before, mark: moment } };
+  };
+
+  const draw = (from: GameState, stageId: string): GameState => {
+    const event = eventOf(from, id);
+    const stageDef = def.stages.find((s) => s.id === stageId);
+    if (!stageDef || !canDrawStage(def, event, stageDef)) return from;
+    const ctx: DrawContext = { event, rating: seedRating(from, def), rng: Math.random };
+    return commit(from, setStage(event, stageId, stageDef.draw(ctx)));
+  };
+
+  const neutral: RandomScore = (home, away) => randomScore(home, away, true);
+  const scoreFor = (stageId: string) => (def.stages.find((s) => s.id === stageId)?.neutral ? neutral : randomScore);
+
+  /** Жеребкує й дограє етапи один за одним; введене вручну лишається. */
+  const play = (from: GameState, stageIds: string[]): GameState =>
+    stageIds.reduce((s, stageId) => {
+      const drawn = draw(s, stageId);
+      const event = eventOf(drawn, id);
+      const stage = event.stages[stageId];
+      if (!stage || isStageDone(stage) || isStageLocked(def, event, stageId)) return drawn;
+      return commit(drawn, setStage(event, stageId, autoStage(stage, scoreFor(stageId))));
+    }, from);
+
+  switch (op.type) {
+    case 'draw':
+      return draw(state, op.stage);
+
+    case 'undraw':
+      return current.stages[op.stage] ? commit(state, removeStage(def, current, op.stage)) : state;
+
+    case 'setRound': {
+      const stage = current.stages[op.stage];
+      if (stage?.kind !== 'groups') return state;
+      const round = Math.min(Math.max(1, op.round), stageRounds(stage));
+      return { ...state, events: { ...state.events, [id]: setStage(current, op.stage, { ...stage, round }) } };
+    }
+
+    case 'autoQualifying':
+      return play(state, def.stages.filter((s) => s.section === 'qualifying' && isStageUsed(current, s)).map((s) => s.id));
+
+    case 'autoAll':
+      return play(state, def.stages.filter((s) => isStageUsed(current, s)).map((s) => s.id));
+
+    case 'fillByRating': {
+      if (!def.fieldByRating) return state;
+      const field = def.fieldByRating({ event: current, rating: seedRating(state, def), rng: Math.random });
+      // Зіграний відбір більше не діє: його бали в рейтингу теж повертаються.
+      return commit(state, { ...current, stages: {}, field });
+    }
+
+    case 'entries':
+      return Object.keys(current.stages).length ? state : { ...state, events: { ...state.events, [id]: { ...current, entries: op.entries } } };
+
+    case 'reset':
+      return commit(state, { ...createEvent(def, current.edition), entries: current.entries, rated: current.rated });
+
+    case 'newEdition': {
+      const games = eventGames(def, current);
+      const next = { ...createEvent(def, current.edition + def.cycle), entries: current.entries };
+      const summary = {
+        eventId: id,
+        edition: current.edition,
+        winnerId: eventWinner(def, current),
+        runnerUpId: eventRunnerUp(def, current),
+        games,
+      };
+      const eventHistory = games.length ? [...state.eventHistory, summary] : state.eventHistory;
+      const events = { ...state.events, [id]: next };
+      if (def.kind === 'national') return { ...state, events, eventHistory };
+      // Бали завершеного єврокубка лишаються в коефіцієнті окремо від турніру.
+      const season = { ...state.uefa.seasons[current.edition] };
+      for (const [team, points] of Object.entries(euroPoints(current))) season[team] = (season[team] ?? 0) + points;
+      const seasons = { ...state.uefa.seasons, [current.edition]: season };
+      return { ...state, events, eventHistory, uefa: { seasons, before: uefaTotals(state), mark } };
+    }
+
+    default: {
+      const stage = current.stages[op.stage];
+      if (!stage || isStageLocked(def, current, op.stage)) return state;
+      const next = reduceStage(current, stage, op, scoreFor(op.stage));
+      return next === current ? state : commit(state, next);
+    }
+  }
+}
+
+/** Клуби, зайняті в інших єврокубках: один клуб — один турнір. */
+export function clubsElsewhere(state: GameState, id: string): Map<string, string> {
+  return new Map(
+    EVENTS.filter((e) => e.kind === 'euro' && e.id !== id).flatMap((e) => {
+      const entries = state.events[e.id]?.entries;
+      return entries ? [...entries.main, ...entries.qualifying].map((team) => [team, e.name] as const) : [];
+    }),
+  );
+}
+

@@ -83,7 +83,14 @@ export function winnerOf(t: Tie): string | null {
   return t.homePens > t.awayPens ? t.homeId : t.awayId;
 }
 
-export const cupWinner = (cup: Cup) => winnerOf(cup.rounds[finalRound(cup)][0]);
+/** null, доки нема переможця, а також для відборів, де останній раунд — це кілька пар. */
+export const cupWinner = (cup: Cup) => {
+  const last = cup.rounds[finalRound(cup)];
+  return last.length === 1 ? winnerOf(last[0]) : null;
+};
+
+/** Чи визначено всіх переможців останнього раунду. */
+export const isCupDone = (cup: Cup) => cup.rounds[finalRound(cup)].every((t) => winnerOf(t) !== null);
 
 /** Переможений у фіналі; null, доки фінал не зіграний. */
 export function cupRunnerUp(cup: Cup): string | null {
@@ -166,7 +173,9 @@ function propagate(prev: Cup, next: Cup): Cup {
     if (!next.redraw) {
       after.forEach((id, i) => {
         if (id === null || positions.includes(id)) return;
-        positions[positions[i] === null ? i : positions.indexOf(null)] = id;
+        const target = next.slots?.[r]?.[i] ?? i;
+        const seat = positions[target] === null ? target : positions.indexOf(null);
+        if (seat >= 0) positions[seat] = id;
       });
     }
 

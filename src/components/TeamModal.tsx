@@ -1,18 +1,25 @@
 import { useState } from 'react';
 import { getTeam } from '../data';
 import { aggregate, winnerOf } from '../domain/cup';
-import { teamForm, type StandingRow } from '../domain/standings';
-import type { Cup, Match, Tie } from '../domain/types';
-import { FormDots } from './FormDots';
+import type { FormGame } from '../domain/stats';
+import type { Result, StandingRow } from '../domain/standings';
+import type { Cup, GameRecord, Match, Tie } from '../domain/types';
+import { FormBadges, RESULT } from './FormBadges';
 import { Modal } from './Modal';
+import { Move } from './Move';
 import { TeamCrest } from './TeamCrest';
 
 interface Props {
   teamId: string;
-  matches: Match[];
-  cups: { name: string; cup: Cup }[];
+  games: Game[];
+  /** Таблиця, у якій команда грає; порожня — таблиці немає. */
   rows: StandingRow[];
-  superCup: Tie | null;
+  /** П'ять останніх офіційних матчів у всіх турнірах. */
+  recent: FormGame[];
+  /** Для ізольованих турнірів конструктора — форма лише в ньому. */
+  localForm?: Result[];
+  /** Місце й бали в рейтингу ФІФА чи УЄФА. */
+  ranking?: { label: string; rank: number; points: string; move: number };
   strength: number;
   onStrength: (value: number | null) => void;
   /** Немає для турнірів конструктора: вони не входять до статистики. */
@@ -65,7 +72,7 @@ function StrengthEditor({ strength, base, onChange }: { strength: number; base: 
   );
 }
 
-interface Game {
+export interface Game {
   key: string;
   stage: string;
   homeId: string;
@@ -80,7 +87,11 @@ function tieScore(t: Tie): string {
   return `${total[0]} : ${total[1]}${pens}`;
 }
 
-function teamGames(teamId: string, { matches, cups, superCup }: Pick<Props, 'matches' | 'cups' | 'superCup'>): Game[] {
+/** Матчі сезону країни або турніру конструктора: зіграні й майбутні. */
+export function teamGames(
+  teamId: string,
+  { matches, cups, superCup }: { matches: Match[]; cups: { name: string; cup: Cup }[]; superCup: Tie | null },
+): Game[] {
   const involves = (x: { homeId: string | null; awayId: string | null }) => x.homeId === teamId || x.awayId === teamId;
   const league: Game[] = matches
     .filter(involves)
@@ -112,12 +123,23 @@ function teamGames(teamId: string, { matches, cups, superCup }: Pick<Props, 'mat
   return [...league, ...cup, ...extra];
 }
 
-export function TeamModal({ teamId, matches, cups, rows, superCup, strength, onStrength, onFullStats, onClose }: Props) {
+/** Зіграні матчі турнірів збірних та єврокубків. */
+export const recordGames = (teamId: string, records: GameRecord[], prefix: string): Game[] =>
+  records
+    .filter((g) => g.homeId === teamId || g.awayId === teamId)
+    .map((g, i) => ({
+      key: `${prefix}-${i}`,
+      stage: g.stage ?? '',
+      homeId: g.homeId,
+      awayId: g.awayId,
+      score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
+    }));
+
+export function TeamModal({ teamId, games, rows, recent, localForm, ranking, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const team = getTeam(teamId);
   const position = rows.findIndex((r) => r.teamId === teamId) + 1;
   const row = rows[position - 1];
-  const games = teamGames(teamId, { matches, cups, superCup });
   const stats: [string, string | number][] = row
     ? [
         ['Місце', position],
@@ -139,6 +161,44 @@ export function TeamModal({ teamId, matches, cups, rows, superCup, strength, onS
         </div>
       </div>
 
+      {ranking && (
+        <p className="flex items-center justify-between rounded-lg bg-slate-800 px-3 py-2 text-sm">
+          <span className="text-slate-300">{ranking.label}</span>
+          <span className="font-bold tabular-nums">
+            № {ranking.rank} <Move value={ranking.move} /> · {ranking.points}
+          </span>
+        </p>
+      )}
+
+      <section className="space-y-2" aria-label="Форма">
+        <div className="flex min-h-6 items-center gap-2 text-sm text-slate-400">
+          <span>{localForm ? 'Форма в турнірі:' : 'Останні 5 матчів:'}</span>
+          <FormBadges form={localForm ?? recent.map((r) => r.result)} />
+          {(localForm ?? recent).length === 0 && <span>ще не грали</span>}
+        </div>
+        {!localForm && recent.length > 0 && (
+          <ul className="divide-y divide-slate-800 text-sm">
+            {[...recent].reverse().map(({ game, result }, i) => {
+              const home = game.homeId === teamId;
+              return (
+                <li key={i} className="flex min-h-9 items-center gap-2">
+                  <span className={`grid size-[18px] shrink-0 place-items-center rounded-[3px] text-[11px] leading-none font-bold ${RESULT[result].className}`}>
+                    {RESULT[result].letter}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="text-slate-500">{home ? 'вдома' : 'на виїзді'} · </span>
+                    {getTeam(home ? game.awayId : game.homeId).name}
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {game.homeGoals} : {game.awayGoals}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
       {onFullStats && (
         <button type="button" className="btn w-full" onClick={onFullStats}>
           📈 Уся статистика та H2H
@@ -156,18 +216,15 @@ export function TeamModal({ teamId, matches, cups, rows, superCup, strength, onS
 
       {view === 'stats' ? (
         <div className="fade-in space-y-3">
-          {stats.length === 0 && <p className="text-center text-sm text-slate-400">У таблиці ліги цієї команди немає.</p>}
+          {stats.length === 0 && <p className="text-center text-sm text-slate-400">У відкритій таблиці цієї команди немає.</p>}
           <dl className="grid grid-cols-3 gap-2 text-center">
             {stats.map(([label, value]) => (
-              <div key={label} className="rounded-xl bg-slate-800/70 p-2">
+              <div key={label} className="rounded-lg bg-slate-800 p-2">
                 <dt className="text-xs text-slate-400">{label}</dt>
                 <dd className="text-lg font-bold tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>
-          <p className="flex items-center gap-2 text-sm text-slate-400">
-            Форма в лізі: <FormDots form={teamForm(teamId, matches)} />
-          </p>
         </div>
       ) : (
         <ul className="fade-in divide-y divide-slate-800">
