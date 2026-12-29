@@ -5,7 +5,7 @@ import { getTeam } from '../../data';
 import { teamForms } from '../../domain/standings';
 import { featuredMatch } from '../../domain/review';
 import { StandingsTable, ZoneLegend } from '../../components/StandingsTable';
-import { isGroupsDone, stageRounds, stageTables, type StageDef } from '../../domain/event';
+import { stageRounds, stageTables, type StageDef } from '../../domain/event';
 import type { GroupsStage } from '../../domain/types';
 import type { EventOp } from '../../state/events';
 
@@ -38,14 +38,9 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
   return (
     <div className="space-y-2">
       {!locked && (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn" disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
-            🎲 Авто-тур
-          </button>
-          <button type="button" className="btn" disabled={isGroupsDone(stage)} onClick={() => run({ type: 'autoStage', stage: def.id })}>
-            ⏩ Дограти етап
-          </button>
-        </div>
+        <button type="button" className="btn w-full" disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
+          🎲 Авто-тур
+        </button>
       )}
 
       <div className="segmented grid-cols-2 lg:hidden">

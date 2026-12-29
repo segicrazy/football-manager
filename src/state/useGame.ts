@@ -1,18 +1,81 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { reducer } from './reducer';
+import { reducer, type Action } from './reducer';
+import type { GameState } from '../domain/types';
 import { storeState, type Loaded } from './save';
 
 /** Окрема дія записується одразу; серія швидких — не частіше, ніж раз на стільки мілісекунд. */
 const SAVE_INTERVAL = 400;
 
+const MASS: Partial<Record<Action['type'], string>> = {
+  simulateAll: 'Симуляцію проведено',
+  advanceWeek: 'Тиждень зіграно',
+  newEuropeanSeason: 'Новий сезон почато',
+  newSeason: 'Новий сезон почато',
+  clearRound: 'Тур очищено',
+  clearLeague: 'Сезон ліги скинуто',
+  rewindLeague: 'Лігу повернуто назад',
+  deleteSeason: 'Сезон видалено',
+  generateSchedule: 'Календар складено',
+  drawRound: 'Жеребкування проведено',
+  cupAutoAll: 'Кубок зіграно',
+  cupAutoRound: 'Раунд зіграно',
+  cupDraw: 'Жеребкування проведено',
+  cupClearRound: 'Раунд очищено',
+  resetCustom: 'Турнір почато заново',
+  deleteCustom: 'Турнір видалено',
+};
+
+const EVENT_MASS: Record<string, string> = {
+  autoAll: 'Турнір зіграно',
+  autoQualifying: 'Відбір зіграно',
+  autoStage: 'Етап зіграно',
+  autoScore: 'Матчі зіграно',
+  clearRound: 'Рахунки стерто',
+  clearStage: 'Етап скинуто',
+  undraw: 'Жереб скасовано',
+  reset: 'Турнір почато заново',
+  newEdition: 'Почато новий розіграш',
+  enableQualifying: 'Кваліфікацію ввімкнено',
+};
+
+/** Підпис дії, яку варто вміти скасувати; дрібні правки повертати немає сенсу. */
+function undoLabel(action: Action): string | null {
+  if (action.type === 'autoScore') return action.ids.length > 1 ? 'Тур зіграно' : null;
+  if (action.type !== 'event') return MASS[action.type] ?? null;
+  const { op } = action;
+  if (op.type === 'autoScore') return op.ids.length > 1 ? 'Тур зіграно' : null;
+  if (op.type === 'cup') return undoLabel(op.action);
+  return EVENT_MASS[op.type] ?? null;
+}
+
 export function useGame(loaded: Loaded) {
-  const [state, dispatch] = useReducer(reducer, loaded.state);
+  const [state, apply] = useReducer(reducer, loaded.state);
   const [saveFailed, setSaveFailed] = useState(false);
 
   const latest = useRef(state);
   const saved = useRef<typeof state | null>(null);
   const savedAt = useRef(0);
   latest.current = state;
+
+  /** Стан перед масовою дією: поки нічого іншого не змінено, її можна скасувати. */
+  const [undo, setUndo] = useState<{ before: GameState; after: GameState | null; label: string } | null>(null);
+  const dispatch = useRef((action: Action) => {
+    const label = undoLabel(action);
+    if (label) setUndo((u) => ({ before: u && !u.after ? u.before : latest.current, after: null, label }));
+    apply(action);
+  }).current;
+
+  useEffect(() => {
+    if (!undo) return;
+    if (!undo.after) setUndo(state === undo.before ? null : { ...undo, after: state });
+    else if (state !== undo.after) setUndo(null);
+  }, [state, undo]);
+
+  useEffect(() => {
+    if (!undo?.after) return;
+    const timer = setTimeout(() => setUndo(null), 10000);
+    return () => clearTimeout(timer);
+  }, [undo]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -41,5 +104,10 @@ export function useGame(loaded: Loaded) {
     };
   }, [loaded.indexed]);
 
-  return { state, season: state.seasons[state.activeLeagueId], dispatch, saveFailed };
+  const revert = () => {
+    if (undo) apply({ type: 'load', state: undo.before });
+    setUndo(null);
+  };
+
+  return { state, season: state.seasons[state.activeLeagueId], dispatch, saveFailed, undoLabel: undo?.after ? undo.label : null, revert };
 }

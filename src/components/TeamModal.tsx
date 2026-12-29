@@ -21,6 +21,8 @@ interface Props {
   games: Game[];
   /** Підсумок усіх матчів команди. */
   totals: TeamStats;
+  /** Підсумок лише принципових матчів; немає, якщо їх не було. */
+  derby?: { played: number; won: number; drawn: number; lost: number; goalsFor: number; goalsAgainst: number };
   /** Назва турніру таблиці rows. */
   tableName: string;
   /** Таблиця, у якій команда грає; порожня — таблиці немає. */
@@ -147,7 +149,7 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ positions, ratings, teamId, games, totals, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ positions, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
@@ -286,6 +288,16 @@ export function TeamModal({ positions, ratings, teamId, games, totals, tableName
         <div className="fade-in space-y-3">
           <h3 className="text-sm text-slate-400">Усі матчі</h3>
           {grid(overall)}
+          {derby && (
+            <>
+              <h3 className="text-sm text-rose-300">⚔️ Дербі</h3>
+              {grid([
+                ['Ігри', derby.played],
+                ['В / Н / П', `${derby.won} / ${derby.drawn} / ${derby.lost}`],
+                ["М'ячі", `${derby.goalsFor}-${derby.goalsAgainst}`],
+              ])}
+            </>
+          )}
           {stats.length > 0 && (
             <>
               <h3 className="text-sm text-slate-400">{tableName}</h3>

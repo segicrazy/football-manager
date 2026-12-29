@@ -167,9 +167,12 @@ const DERBIES = new Set(
   [
     'dynamo shakhtar', 'real-madrid barcelona', 'real-madrid atletico', 'barcelona espanyol', 'arsenal tottenham', 'man-city man-united', 'liverpool everton', 'man-united liverpool',
     'inter milan', 'juventus inter', 'roma lazio', 'bayern dortmund', 'dortmund schalke', 'psg marseille', 'lyon saint-etienne', 'porto benfica', 'benfica sporting', 'ajax feyenoord',
-    'ajax psv', 'club-brugge anderlecht', 'galatasaray fenerbahce', 'galatasaray besiktas', 'sparta-praha slavia-praha', 'celtic rangers', 'olympiacos panathinaikos', 'red-star-belgrade partizan',
-    'gnk-dinamo-zagreb hnk-hajduk-split', 'legia-warsaw lech-poznan', 'sk-rapid-wien fk-austria-wien', 'basel zurich', 'fcsb fc-dinamo-bucuresti', 'pfc-levski-sofia pfc-cska-sofia',
-    'ferencvarosi-tc ujpest', 'maccabi-tel-aviv hapoel-tel-aviv', 'apoel ac-omonia', 'malmo helsingborgs-if', 'brondby copenhagen',
+    'ajax psv', 'club-brugge anderlecht', 'galatasaray fenerbahce', 'galatasaray besiktas', 'sparta-praha slavia-praha', 'celtic rangers', 'olympiacos panathinaikos', 'red-star-belgrade fk-partizan',
+    'gnk-dinamo-zagreb hnk-hajduk-split', 'legia-warsaw lech-poznan', 'sk-rapid-wien fk-austria-wien', 'basel zurich', 'fcsb dinamo-bucuresti', 'pfc-levski-sofia pfc-cska-sofia',
+    'ferencvarosi-tc ujpest', 'maccabi-tel-aviv hapoel-tel-aviv', 'apoel ac-omonia',
+    'arsenal chelsea', 'chelsea tottenham', 'newcastle sunderland', 'aston-villa birmingham', 'sevilla betis', 'athletic real-sociedad', 'juventus torino', 'genoa sampdoria', 'roma napoli',
+    'gladbach koln', 'werder hamburg', 'monaco nice', 'hibernian heart-of-midlothian', 'aek-athens olympiacos', 'paok aris-thessaloniki', 'dynamo karpaty', 'fk-sarajevo fk-zeljeznicar-sarajevo',
+    'dinamo-tbilisi dinamo-batumi', 'malmo-ff helsingborgs-if', 'brondby-if copenhagen',
   ].map((pair) => pair.split(' ').sort().join(' ')),
 );
 

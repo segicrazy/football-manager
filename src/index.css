@@ -162,6 +162,12 @@ html.typing #scroller {
 html.typing #scroller > div {
   padding-bottom: 45vh;
 }
+html.typing dialog > div:first-child {
+  max-height: calc(100dvh - var(--keyboard, 0px) - 1rem);
+}
+html.typing dialog {
+  margin-bottom: var(--keyboard, 0px);
+}
 html.typing #bottom-nav {
   display: none;
 }

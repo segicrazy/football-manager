@@ -163,8 +163,20 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, startAtFinal, dis
       </div>
     );
 
+  /** Шлях чемпіонів чи ліги — лише там, де кваліфікація на них ділиться. */
+  const path = (r: number, slot: number) => {
+    if (!cup.paths) return undefined;
+    const own = new Set(cup.paths);
+    const side = (t: (typeof cup.rounds)[number][number]) => [t.homeId, t.awayId].map((id) => (id ? own.has(id) : null));
+    const all = cup.rounds[r].flatMap(side);
+    if (!all.includes(true) || !all.includes(false)) return undefined;
+    const [a, b] = side(cup.rounds[r][slot]);
+    return a === null || a !== b ? undefined : a ? 'Шлях чемпіонів' : 'Шлях ліги';
+  };
+
   const card = (r: number, slot: number) => (
     <TieCard
+      note={path(r, slot)}
       tie={cup.rounds[r][slot]}
       locked={readOnly || isLocked(cup, r, slot)}
       onScore={(field, value) => dispatch({ type: 'cupSetScore', cupId, round: r, slot, field, value })}

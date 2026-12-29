@@ -15,9 +15,11 @@ interface Props {
   dispatch: Dispatch<Action>;
   ask: Ask;
   strength: (teamId: string) => number;
+  /** Дата туру; у турнірів конструктора календарних дат немає. */
+  dateOf?: (round: number) => string;
 }
 
-export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, rounds, dispatch, ask, strength }: Props) {
+export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, rounds, dispatch, ask, strength, dateOf }: Props) {
   /** undefined — редактор закрито, null — новий матч. */
   const [editing, setEditing] = useState<Match | null | undefined>(undefined);
   const matches = allMatches.filter((m) => m.round === round);
@@ -53,6 +55,7 @@ export function RoundPanel({ teamIds, matches: allMatches, currentRound: round, 
           {Array.from({ length: rounds }, (_, i) => (
             <option key={i + 1} value={i + 1}>
               Тур {i + 1} з {rounds}
+              {dateOf && ` · ${dateOf(i + 1)}`}
             </option>
           ))}
         </select>

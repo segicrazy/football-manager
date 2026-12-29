@@ -45,6 +45,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
   /** null — показуємо етап, який зараз треба грати. */
   const [selected, setSelected] = useState<string | null>(null);
   const [ceremony, setCeremony] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   /** Після масової дії показуємо етап, на якому турнір зупинився. */
   const jump = (op: EventOp) => {
     dispatch({ type: 'event', id: eventId, op });
@@ -180,7 +181,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
     ...(isEuro ? [{ id: ENTRIES, label: 'Учасники', dot: ready ? 'bg-green-500' : 'bg-slate-600', active: currentId === ENTRIES }] : []),
     ...(qualifying.length > 2
       ? [{ id: (qualifying.find((s) => !isStageDone(event.stages[s.id])) ?? qualifying[0]).id, label: 'Відбір', dot: dot(qualifying), active: current?.section === 'qualifying' }]
-      : qualifying.map((s) => ({ id: s.id, label: s.name, dot: dot([s]), active: currentId === s.id }))),
+      : qualifying.map((s) => ({ id: s.id, label: s.name === 'Кваліфікація' ? 'Відбір' : s.name, dot: dot([s]), active: currentId === s.id }))),
     ...finalsStages.map((s) => ({ id: s.id, label: s.name, dot: dot([s]), active: currentId === s.id })),
     ...(def.finalStage === 'ko' ? [{ id: FINAL, label: 'Фінал', dot: winner ? 'bg-green-500' : 'bg-slate-600', active: currentId === FINAL }] : []),
   ];
@@ -210,6 +211,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
     !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => act({ type: 'autoAll' }, currentId === ENTRIES ? FINAL : currentId) },
     current && event.stages[current.id] && !current.thirdPlaceOf && { icon: '↩', label: 'Скинути етап', run: () => reset(current) },
     (started || event.field) && { icon: '↻', label: 'Заново', run: () => ask('Почати турнір заново? Жереб і результати буде стерто.', () => jump({ type: 'reset' })) },
+    noQualifying && !winner && { icon: '🧩', label: 'Грати з кваліфікацією 1Q–PO', run: addQualifying },
   ].filter((x) => !!x);
 
   return (
@@ -245,20 +247,30 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
             </span>
           </button>
         )}
-        <button type="button" className="btn btn-primary w-full" disabled={main.disabled} onClick={main.run}>
-          {main.label}
-        </button>
-        {noQualifying && !winner && (
-          <button type="button" className="btn w-full !border-emerald-500" onClick={addQualifying}>
-            🧩 Грати з кваліфікацією 1Q–PO
+        <div className="flex gap-1">
+          <button type="button" className="btn btn-primary min-w-0 flex-1" disabled={main.disabled} onClick={main.run}>
+            {main.label}
           </button>
-        )}
-        {extra.length > 0 && (
-          <div className="grid grid-cols-3 gap-1">
+          {extra.length > 0 && (
+            <button type="button" className="btn w-12 !px-0 text-xl" aria-expanded={more} aria-label="Інші дії" onClick={() => setMore(!more)}>
+              ⋯
+            </button>
+          )}
+        </div>
+        {more && (
+          <div className="card divide-y divide-slate-800 p-1">
             {extra.map((x) => (
-              <button key={x.label} type="button" className="btn min-w-0 flex-col !gap-0 !px-1 !py-1 text-center" onClick={x.run}>
+              <button
+                key={x.label}
+                type="button"
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold active:bg-slate-700"
+                onClick={() => {
+                  setMore(false);
+                  x.run();
+                }}
+              >
                 <span aria-hidden="true">{x.icon}</span>
-                <span className="max-w-full truncate text-[11px] text-slate-300">{x.label}</span>
+                {x.label}
               </button>
             ))}
           </div>

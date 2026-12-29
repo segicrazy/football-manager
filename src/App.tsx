@@ -7,11 +7,12 @@ import { getLeague, getTeam, nameOf } from './data';
 import { countryOf } from './data/countries';
 import { eventDef } from './data/events';
 import { customZones } from './domain/custom';
-import { editionLabel } from './domain/event';
+import { editionLabel, eventWinner } from './domain/event';
+import { roundDate, shortDate } from './domain/calendar';
 import { fifaRanking, uefaRanking } from './domain/ratings';
 import { seasonLabel, seasonLeague, seasonTable, isLeagueComplete } from './domain/season';
 import { computeStandings, teamForm, teamForms } from './domain/standings';
-import { computeTeamStats, recentGames, teamHistory } from './domain/stats';
+import { computeTeamStats, derbyTotals, recentGames, teamHistory } from './domain/stats';
 import type { CustomTournament, Match } from './domain/types';
 import { CreateTournament } from './features/constructor/CreateTournament';
 import { Bracket, CupScreen, type CupView } from './features/cup/CupScreen';
@@ -26,7 +27,7 @@ import { Celebration } from './components/Celebration';
 import { records, type RecordEntry } from './domain/records';
 import { shareImage } from './share';
 import { LeaguePicker } from './components/LeaguePicker';
-import { useKeyboard } from './keyboard';
+import { Keypad } from './components/Keypad';
 import { EventIcon } from './components/EventIcon';
 import { TournamentMenu } from './components/TournamentMenu';
 import { SearchModal } from './features/search/SearchModal';
@@ -53,7 +54,7 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
 ];
 
 export default function App({ loaded }: { loaded: Loaded }) {
-  const { state, season, dispatch, saveFailed } = useGame(loaded);
+  const { state, season, dispatch, saveFailed, undoLabel, revert } = useGame(loaded);
   const [tab, setTab] = useState<Tab>('home');
   const [eventId, setEventId] = useState('world-cup');
   const [rankingView, setRankingView] = useState<RankingView>('fifa');
@@ -63,7 +64,6 @@ export default function App({ loaded }: { loaded: Loaded }) {
   const [teamId, setTeamId] = useState<string | null>(null);
   /** Чи обрано лігу або турнір; повернення на Головну скидає вибір. */
   const [picked, setPicked] = useState(false);
-  useKeyboard();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const [reviewing, setReviewing] = useState<number | null>(null);
@@ -111,6 +111,45 @@ export default function App({ loaded }: { loaded: Loaded }) {
         : custom && tab !== 'stats' ? 'Конструктор' : `Сезон ${seasonLabel(season.startYear)}`;
 
   /** fromNav — перехід панеллю навігації: він сам лігу не обирає. */
+  // Останній відкритий турнір: з нього продовжує кнопка «Грати далі».
+  useEffect(() => {
+    const place = tab === 'event' ? `event:${eventId}` : picked ? (state.activeCustomId ? `custom:${state.activeCustomId}` : `league:${state.activeLeagueId}`) : null;
+    if (place) localStorage.setItem('lastPlace', place);
+  }, [tab, eventId, picked, state.activeCustomId, state.activeLeagueId]);
+
+  const resume = (): { title: string; sub: string; run: () => void } => {
+    const [kind, id] = (localStorage.getItem('lastPlace') ?? `league:${state.activeLeagueId}`).split(':');
+    if (kind === 'event' && !eventWinner(eventDef(id), eventOf(state, id))) {
+      return {
+        title: eventDef(id).name,
+        sub: editionLabel(eventDef(id), eventOf(state, id).edition),
+        run: () => {
+          setEventId(id);
+          go('event');
+        },
+      };
+    }
+    const own = kind === 'custom' ? state.customs.find((c) => c.id === id) : undefined;
+    const next = own?.matches.find((m) => m.homeGoals === null || m.awayGoals === null);
+    if (own && next) return { title: own.name, sub: `Тур ${next.round}`, run: () => openCustom(own) };
+    const lastLeague = kind === 'league' ? state.seasons[id] : undefined;
+    const current = lastLeague ?? season;
+    const open = current.matches.filter((m) => m.homeGoals === null || m.awayGoals === null);
+    if (current.matches.length === 0 || open.length > 0) {
+      const round = open.length ? Math.min(...open.map((m) => m.round)) : 1;
+      return {
+        title: getLeague(current.leagueId).name,
+        sub: current.matches.length ? `Тур ${round} · ${shortDate(roundDate(current.startYear, round, totalRounds(current)))}` : 'Скласти календар',
+        run: () => {
+          dispatch({ type: 'openCountry', leagueId: current.leagueId });
+          if (current.matches.length) dispatch({ type: 'setRound', round });
+          go('matches');
+        },
+      };
+    }
+    return { title: 'Календар', sub: `${getLeague(current.leagueId).name} зіграна — що далі`, run: () => go('calendar') };
+  };
+
   const go = (next: Tab, fromNav = false) => {
     setTab(next);
     if (next === 'home') setPicked(false);
@@ -194,6 +233,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
         teamId={teamId}
         games={games}
         totals={totals}
+        derby={derbyTotals(history, teamId)}
         tableName={tableName}
         rows={table}
         recent={recentGames(state, teamId)}
@@ -356,6 +396,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             onCreate={() => setCreating(true)}
             onCareer={() => go('career')}
             onCalendar={() => go('calendar')}
+            resume={resume()}
           />
         )}
         {picked && matchTab && isCustomCup && wrongFormat('Це турнір на виліт: тут немає турів і таблиці.', 'Відкрити сітку', 'cup')}
@@ -382,6 +423,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
                 dispatch={dispatch}
                 ask={ask}
                 strength={(id) => strengthOf(state, id)}
+                dateOf={custom ? undefined : (r) => shortDate(roundDate(season.startYear, r, totalRounds(season)))}
               />
             </div>
             <div className={`min-w-0 ${tab === 'table' ? 'fade-in' : 'hidden lg:block'}`}>
@@ -450,9 +492,10 @@ export default function App({ loaded }: { loaded: Loaded }) {
               setEventId(id);
               go('event');
             }}
-            onLeague={(leagueId) => {
+            onLeague={(leagueId, round) => {
               dispatch({ type: 'openCountry', leagueId });
-              go('matches');
+              if (round) dispatch({ type: 'setRound', round });
+              go(round ? 'matches' : 'cup');
             }}
           />
         )}
@@ -504,6 +547,17 @@ export default function App({ loaded }: { loaded: Loaded }) {
           </button>
         ))}
       </nav>
+
+      {undoLabel && (
+        <div role="status" className="toast-in fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-600 bg-slate-800 py-1.5 pr-1.5 pl-3 shadow-xl lg:bottom-4">
+          <span className="text-sm">{undoLabel}</span>
+          <button type="button" className="btn btn-primary" onClick={revert}>
+            ↶ Скасувати
+          </button>
+        </div>
+      )}
+
+      <Keypad />
 
       {teamModal()}
 

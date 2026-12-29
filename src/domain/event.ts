@@ -13,6 +13,8 @@ export interface DrawContext {
   rng: Rng;
   /** Вибулі з раунду кваліфікації іншого єврокубка того самого сезону. */
   dropped: (eventId: string, round: number) => string[];
+  /** Чемпіони країн цього сезону: вони йдуть окремим шляхом кваліфікації. */
+  champions?: () => string[];
 }
 
 export interface StageDef {

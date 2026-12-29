@@ -1,3 +1,5 @@
+import { TOUCH } from './Keypad';
+
 interface Props {
   value: number | null;
   label: string;
@@ -10,7 +12,8 @@ export function ScoreInput({ value, label, onChange, disabled, compact }: Props)
   return (
     <input
       type="text"
-      inputMode="numeric"
+      inputMode={TOUCH ? 'none' : 'numeric'}
+      data-score=""
       pattern="[0-9]*"
       autoComplete="off"
       enterKeyHint="done"

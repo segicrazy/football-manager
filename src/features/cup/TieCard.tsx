@@ -2,6 +2,7 @@ import { ScoreInput } from '../../components/ScoreInput';
 import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam } from '../../data';
 import { aggregate, hasScore, isDraw, winnerOf, type ScoreField } from '../../domain/cup';
+import { isDerby } from '../../domain/review';
 import type { Tie } from '../../domain/types';
 
 interface Props {
@@ -13,14 +14,17 @@ interface Props {
   onClear: () => void;
   /** Без функції пару змінити не можна (Суперкубок). */
   onEdit?: () => void;
+  /** Підпис над парою, наприклад шлях кваліфікації. */
+  note?: string;
 }
 
-export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onEdit }: Props) {
+export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onEdit, note }: Props) {
   const ready = tie.homeId !== null && tie.awayId !== null;
   const winner = winnerOf(tie);
   const draw = isDraw(tie);
   const double = tie.legs === 2;
   const total = double ? aggregate(tie) : null;
+  const derby = ready && isDerby(tie.homeId!, tie.awayId!);
 
   // Пара ще не визначена — один приглушений рядок.
   if (!tie.homeId && !tie.awayId) {
@@ -55,8 +59,14 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
   };
 
   return (
-    <div className={`card flex w-full items-center gap-1 py-1 pr-1 pl-2 ${winner ? 'card-played' : ''}`}>
+    <div className={`card flex w-full items-center gap-1 py-1 pr-1 pl-2 ${winner ? 'card-played' : ''} ${derby ? 'ring-1 ring-rose-400/80 ring-inset' : ''}`}>
       <div className="min-w-0 flex-1">
+        {(derby || note) && (
+          <span className="mt-0.5 flex gap-1">
+            {derby && <span className="rounded bg-rose-400/15 px-1.5 text-[11px] font-bold text-rose-300">⚔️ Дербі</span>}
+            {note && <span className="rounded bg-slate-700/70 px-1.5 text-[11px] font-semibold text-slate-300">{note}</span>}
+          </span>
+        )}
         {row(tie.homeId, 'homeGoals', 'homeGoals2', 'homePens')}
         {row(tie.awayId, 'awayGoals', 'awayGoals2', 'awayPens')}
         {(total || draw) && (

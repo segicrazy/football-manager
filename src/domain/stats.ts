@@ -3,6 +3,7 @@ import { getLeague } from '../data';
 import { countryOf } from '../data/countries';
 import { eventDef } from '../data/events';
 import { eventGames } from './event';
+import { isDerby } from './review';
 import { leagueRounds } from './split';
 import { cupGames, seasonGames, seasonLeague } from './season';
 import type { Result } from './standings';
@@ -131,6 +132,23 @@ export function teamHistory(state: GameState, teamId: string): GameEntry[] {
     .map((game, i) => ({ game, date: dates[i] }))
     .sort((a, b) => a.date - b.date)
     .map(({ game }) => game);
+}
+
+/** Підсумок дербі команди; null — дербі вона ще не грала. */
+export function derbyTotals(games: readonly GameRecord[], teamId: string) {
+  const list = games.filter((g) => isDerby(g.homeId, g.awayId));
+  if (!list.length) return undefined;
+  const total = { played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0 };
+  for (const g of list) {
+    const home = g.homeId === teamId;
+    const scored = home ? g.homeGoals : g.awayGoals;
+    const conceded = home ? g.awayGoals : g.homeGoals;
+    total.played++;
+    total[scored > conceded ? 'won' : scored < conceded ? 'lost' : 'drawn']++;
+    total.goalsFor += scored;
+    total.goalsAgainst += conceded;
+  }
+  return total;
 }
 
 /** Останні матчі команди в усіх турнірах, від старішого до новішого. */

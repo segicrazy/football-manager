@@ -220,7 +220,7 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
     const event = eventOf(from, id);
     const stageDef = def.stages.find((s) => s.id === stageId);
     if (!stageDef || !canDrawStage(def, event, stageDef) || waitingFor(from, id, stageId)) return from;
-    const ctx: DrawContext = { event, rating: seedRating(from, def), rng: Math.random, dropped: (other, round) => dropped(from, other, round) };
+    const ctx: DrawContext = { event, rating: seedRating(from, def), rng: Math.random, dropped: (other, round) => dropped(from, other, round), champions: () => eventOf(from, 'ucl').entries?.champions ?? [] };
     return commit(from, setStage(event, stageId, stageDef.draw(ctx)));
   };
 

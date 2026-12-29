@@ -729,9 +729,14 @@ function euroPlayoff(ctx: DrawContext): Stage {
 /** Звідки клуби спускаються: [турнір, раунд від нуля]. Друга частина — скільки найсильніших чи слабших узяти. */
 type Source = (ctx: DrawContext) => string[];
 const from = (cup: string, round: number): Source => (ctx) => ctx.dropped(cup, round);
-/** Невдахи третього раунду ЛЧ: шість слабших ідуть у плей-оф ЛЄ, решта — одразу в її основний етап. */
+/**
+ * Невдахи третього раунду ЛЧ: шість зі шляху чемпіонів ідуть у плей-оф ЛЄ, чотири зі шляху ліги — одразу
+ * в її основний етап. Якщо чемпіонів не визначено (учасників обрано вручну), у плей-оф ідуть слабші.
+ */
 const uclThird = (part: 'playoff' | 'league'): Source => (ctx) => {
-  const all = byRating(ctx, ctx.dropped('ucl', 2));
+  const champions = new Set(ctx.champions?.() ?? []);
+  const ranked = byRating(ctx, ctx.dropped('ucl', 2));
+  const all = [...ranked.filter((id) => !champions.has(id)), ...ranked.filter((id) => champions.has(id))];
   return part === 'playoff' ? all.slice(-6) : all.slice(0, -6);
 };
 
@@ -783,7 +788,7 @@ function euroCup({ main, pots, newcomers, ties, joins = [], toLeague = [], exter
               entrants: [...queue.splice(0, newcomers[i]), ...(joins[i] ?? []).flatMap((source) => source(ctx))],
             })),
           );
-          const { champions } = ctx.event.entries!;
+          const champions = ctx.event.entries!.champions ?? ctx.champions?.();
           if (champions && stage.kind === 'cup') stage.cup.paths = champions;
           return stage;
         },

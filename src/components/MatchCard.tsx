@@ -1,4 +1,5 @@
 import { getTeam } from '../data';
+import { isDerby } from '../domain/review';
 import type { Match } from '../domain/types';
 import { ScoreInput } from './ScoreInput';
 import { TeamCrest } from './TeamCrest';
@@ -19,6 +20,7 @@ interface Props {
 /** Рядок списку матчів: команди одна під одною, рахунок праворуч. */
 export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, featured }: Props) {
   const { homeGoals, awayGoals } = match;
+  const derby = isDerby(match.homeId, match.awayId);
   const hasScore = homeGoals !== null || awayGoals !== null;
   const played = homeGoals !== null && awayGoals !== null;
 
@@ -37,9 +39,14 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, fea
   };
 
   return (
-    <li className={`flex items-center gap-1 py-1 pr-1 pl-3 ${featured ? 'rounded-xl ring-1 ring-amber-400/80 ring-inset' : ''}`}>
+    <li className={`flex items-center gap-1 py-1 pr-1 pl-3 ${featured || derby ? 'rounded-xl ring-1 ring-inset' : ''} ${derby ? 'ring-rose-400/80' : featured ? 'ring-amber-400/80' : ''}`}>
       <div className="min-w-0 flex-1 space-y-0.5">
-        {featured && <span className="mt-0.5 inline-block rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">🔥 Матч туру</span>}
+        {(featured || derby) && (
+          <span className="mt-0.5 flex gap-1">
+            {derby && <span className="rounded bg-rose-400/15 px-1.5 text-[11px] font-bold text-rose-300">⚔️ Дербі</span>}
+            {featured && <span className="rounded bg-amber-400/15 px-1.5 text-[11px] font-bold text-amber-300">🔥 Матч туру</span>}
+          </span>
+        )}
         {side('home', match.homeId, homeGoals, awayGoals)}
         {side('away', match.awayId, awayGoals, homeGoals)}
       </div>

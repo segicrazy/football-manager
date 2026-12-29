@@ -39,6 +39,8 @@ interface Props {
   onReview: (year: number) => void;
   onCareer: () => void;
   onCalendar: () => void;
+  /** Куди веде кнопка «Грати далі». */
+  resume: { title: string; sub: string; run: () => void };
 }
 
 function Entry({ icon, name, status, hint, onClick }: { icon: string; name: string; status?: Status; hint?: string; onClick: () => void }) {
@@ -70,7 +72,7 @@ const EURO_SHORT: Record<string, string> = { ucl: 'ЛЧ', uel: 'ЛЄ', uecl: 'Л
 
 const flagOf = (name: string) => `${import.meta.env.BASE_URL}${nations.find((n) => n.name === name)!.flag}`;
 
-export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEvent, onRankings, onCustom, onDelete, onCreate, dispatch, ask, onReview, onCareer, onCalendar }: Props) {
+export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEvent, onRankings, onCustom, onDelete, onCreate, dispatch, ask, onReview, onCareer, onCalendar, resume }: Props) {
   const [open, setOpen] = useState<string>('');
   const [query, setQuery] = useState('');
   const { mode, category, filter = 'all' } = selection;
@@ -109,6 +111,16 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
 
   return (
     <div className="mx-auto max-w-md space-y-2 pt-1">
+      <button type="button" className="btn btn-primary w-full !justify-start" onClick={resume.run}>
+        <span aria-hidden="true">▶</span>
+        <span className="min-w-0 flex-1 text-left leading-tight">
+          <span className="block">Грати далі</span>
+          <span className="block truncate text-xs font-normal opacity-80">
+            {resume.title} · {resume.sub}
+          </span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
       <div className="card grid grid-cols-2 gap-2 p-1">
         <div className={toggle} aria-label="Режим гри">
           <button type="button" aria-pressed={mode === 'real'} onClick={() => onSelect({ ...selection, mode: 'real' })}>
