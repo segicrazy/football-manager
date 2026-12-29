@@ -123,15 +123,21 @@ export interface FormGame {
   result: Result;
 }
 
-/** Останні матчі команди в усіх турнірах, від старішого до новішого. */
-export function recentGames(state: GameState, teamId: string, limit = 5): FormGame[] {
+/** Усі зіграні матчі команди в усіх турнірах і сезонах, від старішого до новішого. */
+export function teamHistory(state: GameState, teamId: string): GameEntry[] {
   const games = allGames(state).filter((g) => g.homeId === teamId || g.awayId === teamId);
   const dates = gameDates(state, games);
   return games
     .map((game, i) => ({ game, date: dates[i] }))
     .sort((a, b) => a.date - b.date)
+    .map(({ game }) => game);
+}
+
+/** Останні матчі команди в усіх турнірах, від старішого до новішого. */
+export function recentGames(state: GameState, teamId: string, limit = 5): FormGame[] {
+  return teamHistory(state, teamId)
     .slice(-limit)
-    .map(({ game }) => {
+    .map((game) => {
       const diff = (game.homeGoals - game.awayGoals) * (game.homeId === teamId ? 1 : -1);
       return { game, result: diff > 0 ? 'W' : diff < 0 ? 'L' : 'D' };
     });

@@ -153,3 +153,15 @@
     transform: translateY(1rem);
   }
 }
+
+/* Поза шарами: ці правила мають перебивати класи Tailwind. */
+/* Ввід рахунку з клавіатурою: вміст закінчується над нею й прокручується вище за останній матч. */
+html.typing #scroller {
+  bottom: var(--keyboard, 0px);
+}
+html.typing #scroller > div {
+  padding-bottom: 45vh;
+}
+html.typing #bottom-nav {
+  display: none;
+}

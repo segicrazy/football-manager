@@ -41,6 +41,7 @@ export type EventOp =
   | { type: 'autoQualifying' }
   | { type: 'autoAll' }
   /** Без відбору: учасники фінального турніру за рейтингом. */
+  | { type: 'enableQualifying' }
   | { type: 'fillByRating' }
   | { type: 'entries'; entries: EuroEntries }
   /** Учасники всіх ще не розіграних єврокубків за підсумками ліг і квотами країн. */
@@ -153,6 +154,27 @@ function reduceStage(event: EventState, stage: Stage, op: EventOp & { stage: str
   }
 }
 
+/**
+ * Вмикає кваліфікацію в усіх трьох єврокубках сезону edition: жереби й результати стираються,
+ * учасники беруться за підсумками ліг. Дограний старіший розіграш спершу йде в архів.
+ */
+function withQualifying(state: GameState, from: number, randomScore: RandomScore): GameState {
+  // Сезон найсвіжішого з трьох: назад у минуле кубки не повертаються.
+  const edition = Math.max(from, ...EVENTS.filter((e) => e.kind === 'euro').map((e) => eventOf(state, e.id).edition));
+  let next = state;
+  for (const def of EVENTS.filter((e) => e.kind === 'euro')) {
+    const event = eventOf(next, def.id);
+    if (event.edition < edition && eventWinner(def, event)) next = reduceEvent(next, { type: 'event', id: def.id, op: { type: 'newEdition' } }, randomScore);
+    else if (Object.keys(event.stages).length) next = reduceEvent(next, { type: 'event', id: def.id, op: { type: 'reset' } }, randomScore);
+  }
+  const { entries } = allocate(next, edition);
+  const events = { ...next.events };
+  for (const cup of Object.keys(entries) as CupId[]) {
+    events[cup] = { ...createEvent(eventDef(cup), edition), entries: { ...entries[cup], withQualifying: true }, stages: {} };
+  }
+  return { ...next, events };
+}
+
 /** Тур, до якого належить дія: рейтинги порівнюються зі станом перед ним. */
 function markOf(event: EventState, op: EventOp): string {
   const base = `${event.id}:${event.edition}:`;
@@ -259,6 +281,9 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
     case 'autoAll':
       return play(state, def.stages.filter((s) => isStageUsed(current, s)).map((s) => s.id));
 
+    case 'enableQualifying':
+      return def.kind === 'euro' ? withQualifying(state, current.edition, randomScore) : state;
+
     case 'fillByRating': {
       if (!def.fieldByRating) return state;
       const field = def.fieldByRating({ event: current, rating: seedRating(state, def), rng: Math.random, dropped: () => [] });
@@ -270,6 +295,9 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
       if (Object.keys(current.stages).length) return state;
       const events = { ...state.events, [id]: { ...current, entries: op.entries } };
       // Кваліфікації пов'язані спусканням клубів, тому перемикач діє на всі три єврокубки.
+      if (op.entries.withQualifying && !current.entries?.withQualifying) {
+        return withQualifying({ ...state, events }, current.edition, randomScore);
+      }
       if (op.entries.withQualifying !== current.entries?.withQualifying) {
         for (const other of EVENTS.filter((e) => e.kind === 'euro' && e.id !== id)) {
           const event = eventOf(state, other.id);
@@ -291,7 +319,12 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
     }
 
     case 'reset':
-      return commit(dropDependants(state, id, Object.keys(current.stages)), { ...createEvent(def, current.edition), entries: current.entries, rated: current.rated });
+      {
+        const fresh = createEvent(def, current.edition);
+        // Реальний жереб першого сезону не повертається, якщо обрано кваліфікацію.
+        const stages = current.entries?.withQualifying ? {} : fresh.stages;
+        return commit(dropDependants(state, id, Object.keys(current.stages)), { ...fresh, stages, entries: current.entries, rated: current.rated });
+      }
 
     case 'newEuroSeason': {
       const cups = EVENTS.filter((e) => e.kind === 'euro');

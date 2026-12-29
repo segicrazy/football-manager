@@ -198,6 +198,12 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
       { label: 'Жереб і результати', run: () => act({ type: 'undraw', stage: s.id }) },
     ]);
   };
+  const addQualifying = () =>
+    ask(
+      'Увімкнути кваліфікацію (1Q–PO) у всіх трьох єврокубках? Їхні жереби й результати поточного сезону зітруться, навіть якщо кубок уже дограно; учасників буде взято за підсумками ліг.',
+      () => jump({ type: 'enableQualifying' }),
+    );
+  const noQualifying = isEuro && event.entries && !event.entries.withQualifying;
   const extra = [
     !qualified && !winner && ready && { icon: '⚡', label: 'Увесь відбір', run: () => act({ type: 'autoQualifying' }) },
     !isEuro && !event.field && !qualified && { icon: '🏅', label: 'За рейтингом', run: fill },
@@ -242,6 +248,11 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
         <button type="button" className="btn btn-primary w-full" disabled={main.disabled} onClick={main.run}>
           {main.label}
         </button>
+        {noQualifying && !winner && (
+          <button type="button" className="btn w-full !border-emerald-500" onClick={addQualifying}>
+            🧩 Грати з кваліфікацією 1Q–PO
+          </button>
+        )}
         {extra.length > 0 && (
           <div className="grid grid-cols-3 gap-1">
             {extra.map((x) => (

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { getTeam } from '../data';
 import { aggregate, winnerOf } from '../domain/cup';
 import type { Trophy } from '../domain/review';
-import type { FormGame } from '../domain/stats';
+import type { FormGame, TeamStats } from '../domain/stats';
 import type { Result, StandingRow } from '../domain/standings';
 import type { Cup, GameRecord, Match, Tie } from '../domain/types';
 import { FormBadges, RESULT } from './FormBadges';
@@ -19,6 +19,10 @@ interface Props {
   ratings?: { label: string; value: number }[];
   teamId: string;
   games: Game[];
+  /** Підсумок усіх матчів команди. */
+  totals: TeamStats;
+  /** Назва турніру таблиці rows. */
+  tableName: string;
   /** Таблиця, у якій команда грає; порожня — таблиці немає. */
   rows: StandingRow[];
   /** П'ять останніх офіційних матчів у всіх турнірах. */
@@ -143,7 +147,7 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ positions, ratings, teamId, games, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ positions, ratings, teamId, games, totals, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
@@ -159,6 +163,24 @@ export function TeamModal({ positions, ratings, teamId, games, rows, recent, loc
         ['За гру', row.played ? (row.points / row.played).toFixed(2) : '–'],
       ]
     : [];
+  const overall: [string, string | number][] = [
+    ['Ігри', totals.played],
+    ['В / Н / П', `${totals.won} / ${totals.drawn} / ${totals.lost}`],
+    ["М'ячі", `${totals.goalsFor}-${totals.goalsAgainst}`],
+    ['Різниця', totals.goalDiff > 0 ? `+${totals.goalDiff}` : totals.goalDiff],
+    ['Перемоги', totals.played ? `${Math.round((100 * totals.won) / totals.played)}%` : '–'],
+    ['Очки за гру', totals.played ? (totals.points / totals.played).toFixed(2) : '–'],
+  ];
+  const grid = (list: [string, string | number][]) => (
+    <dl className="grid grid-cols-3 gap-2 text-center">
+      {list.map(([label, value]) => (
+        <div key={label} className="rounded-lg bg-slate-800 p-2">
+          <dt className="text-xs text-slate-400">{label}</dt>
+          <dd className="text-lg font-bold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 
   return (
     <Modal title={team.name} onClose={onClose}>
@@ -262,15 +284,14 @@ export function TeamModal({ positions, ratings, teamId, games, rows, recent, loc
 
       {view === 'stats' ? (
         <div className="fade-in space-y-3">
-          {stats.length === 0 && <p className="text-center text-sm text-slate-400">У відкритій таблиці цієї команди немає.</p>}
-          <dl className="grid grid-cols-3 gap-2 text-center">
-            {stats.map(([label, value]) => (
-              <div key={label} className="rounded-lg bg-slate-800 p-2">
-                <dt className="text-xs text-slate-400">{label}</dt>
-                <dd className="text-lg font-bold tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <h3 className="text-sm text-slate-400">Усі матчі</h3>
+          {grid(overall)}
+          {stats.length > 0 && (
+            <>
+              <h3 className="text-sm text-slate-400">{tableName}</h3>
+              {grid(stats)}
+            </>
+          )}
         </div>
       ) : (
         <ul className="fade-in divide-y divide-slate-800">
