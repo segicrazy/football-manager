@@ -90,18 +90,23 @@ export function Keypad() {
   return (
     <div>
       <div ref={panel} hidden={!target} className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-700 bg-slate-950 p-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]">
-        <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <span key={n} className="contents">{digit(n)}</span>
-          ))}
-          {[6, 7, 8, 9, 0].map((n) => (
-            <span key={n} className="contents">{digit(n)}</span>
-          ))}
-          {key('‹', () => step(-1), 'Попереднє поле')}
-          {key('›', () => step(1), 'Наступне поле')}
+        {/* Цифри стоять так само, як на телефонній клавіатурі; службові кнопки — праворуч і по боках нуля. */}
+        <div className="mx-auto grid max-w-md grid-cols-[1fr_1fr_1fr_0.8fr] gap-1">
+          {digit(1)}
+          {digit(2)}
+          {digit(3)}
           {key('⌫', () => target && type(target, ''), 'Стерти')}
+          {digit(4)}
+          {digit(5)}
+          {digit(6)}
           {key('+1', () => target && type(target, String(Math.min(99, Number(target.value || 0) + 1))), 'Ще один гол')}
-          {key('✓', () => target?.blur(), 'Готово', '!bg-emerald-700')}
+          {digit(7)}
+          {digit(8)}
+          {digit(9)}
+          {key('✓', () => target?.blur(), 'Готово', 'row-span-2 !bg-emerald-700')}
+          {key('‹', () => step(-1), 'Попереднє поле')}
+          {digit(0)}
+          {key('›', () => step(1), 'Наступне поле')}
         </div>
       </div>
     </div>

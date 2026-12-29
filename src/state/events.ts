@@ -42,6 +42,8 @@ export type EventOp =
   | { type: 'autoAll' }
   /** Без відбору: учасники фінального турніру за рейтингом. */
   | { type: 'enableQualifying' }
+  /** Дограє відбори інших єврокубків, яких чекає етап, і проводить його жереб. */
+  | { type: 'drawAfter'; stage: string }
   | { type: 'fillByRating' }
   | { type: 'entries'; entries: EuroEntries }
   /** Учасники всіх ще не розіграних єврокубків за підсумками ліг і квотами країн. */
@@ -280,6 +282,9 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
 
     case 'autoAll':
       return play(state, def.stages.filter((s) => isStageUsed(current, s)).map((s) => s.id));
+
+    case 'drawAfter':
+      return draw(prepare(state, [op.stage]), op.stage);
 
     case 'enableQualifying':
       return def.kind === 'euro' ? withQualifying(state, current.edition, randomScore) : state;

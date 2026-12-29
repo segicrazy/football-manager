@@ -149,7 +149,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
               act(event.stages[target.id].kind === 'cup' ? { type: 'cup', stage: target.id, action: { type: 'cupAutoAll', cupId: target.id } } : { type: 'autoStage', stage: target.id }, view),
           }
         : source
-          ? { label: '⚡ Дограти те, що перед цим', run: () => act({ type: 'autoAll' }) }
+          ? { label: '⚡ Зіграти відбір і провести жереб', run: () => act({ type: 'drawAfter', stage: target.id }, view) }
           : blocker
             ? { label: `‹ Спершу: ${blocker.name}`, run: () => setSelected(blocker.id) }
             : {
@@ -257,6 +257,11 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
             </button>
           )}
         </div>
+        {source && !winner && ready && !event.stages[target.id] && (
+          <p className="card p-3 text-xs text-slate-300">
+            Спершу треба зіграти: <b>{source}</b>. Клуби, що там вибудуть, переходять сюди. Зіграйте самі або натисніть кнопку вище — решта цього турніру лишиться незіграною.
+          </p>
+        )}
         {more && (
           <div className="card divide-y divide-slate-800 p-1">
             {extra.map((x) => (

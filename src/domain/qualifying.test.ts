@@ -54,3 +54,15 @@ describe('qualifying for all three European cups', () => {
     expect(recentGames(state, team).length).toBeGreaterThan(0);
   });
 });
+
+describe('drawing a blocked stage', () => {
+  it('plays only the qualifying it waits for', () => {
+    let state = act(initialState(), 'uel', { type: 'enableQualifying' });
+    state = act(state, 'uel', { type: 'drawAfter', stage: 'q' });
+    expect(eventOf(state, 'uel').stages.q).toBeDefined();
+    expect(eventOf(state, 'uel').stages.l).toBeUndefined();
+    expect(eventOf(state, 'uecl').stages).toEqual({});
+    const uel = eventOf(state, 'uel').stages.q!;
+    expect(uel.kind === 'cup' && uel.cup.rounds[0].every((t) => t.homeGoals === null)).toBe(true);
+  });
+});
