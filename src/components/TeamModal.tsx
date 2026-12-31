@@ -1,6 +1,8 @@
 import { LineChart } from './Charts';
 import { applyTheme, themeTeam } from '../theme';
 import { useState } from 'react';
+import type { SeasonStory } from '../state/timeline';
+import { SeasonStoryBlock } from './SeasonStory';
 import { getTeam } from '../data';
 import { aggregate, winnerOf } from '../domain/cup';
 import type { Trophy } from '../domain/review';
@@ -38,6 +40,8 @@ interface Props {
   onStrength: (value: number | null) => void;
   /** Немає для турнірів конструктора: вони не входять до статистики. */
   onFullStats?: () => void;
+  /** Історія клубу по сезонах; рахується, коли блок розгорнуть. */
+  story: () => SeasonStory[];
   onClose: () => void;
 }
 
@@ -149,7 +153,7 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ positions, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, onClose }: Props) {
+export function TeamModal({ positions, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, story, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
@@ -268,6 +272,8 @@ export function TeamModal({ positions, ratings, teamId, games, totals, derby, ta
           </ul>
         )}
       </section>
+
+      <SeasonStoryBlock load={story} />
 
       {onFullStats && (
         <button type="button" className="btn w-full" onClick={onFullStats}>

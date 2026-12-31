@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch } from 'react';
+import { useEffect, useMemo, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { Celebration } from '../../components/Celebration';
 import { DrawCeremony } from '../../components/DrawCeremony';
@@ -31,6 +31,8 @@ interface Props {
   dispatch: Dispatch<Action>;
   onTeam: (teamId: string) => void;
   ask: Ask;
+  /** Ненульове й нове значення — показати загальну таблицю основного етапу. */
+  openTable?: number;
 }
 
 const ENTRIES = 'entries';
@@ -38,7 +40,7 @@ const ENTRIES = 'entries';
 const FINAL = 'final';
 
 /** Турнір збірних або єврокубок: етапи від відбору до фіналу. */
-export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
+export function EventScreen({ eventId, state, dispatch, onTeam, ask, openTable = 0 }: Props) {
   const def = eventDef(eventId);
   const event = eventOf(state, eventId);
   const isEuro = def.kind === 'euro';
@@ -51,6 +53,10 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
     dispatch({ type: 'event', id: eventId, op });
     setSelected(null);
   };
+
+  useEffect(() => {
+    if (openTable) setSelected('l');
+  }, [openTable]);
 
   const { uefa, fifa, events } = state;
   // Рейтинг рахується з матчів, тому не перебудовуємо його на кожен рендер.
@@ -102,7 +108,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask }: Props) {
       <div className="space-y-3">
         {locked && <p className="text-center text-xs text-slate-400">🔒 Етап завершено: наступний жереб уже проведено. Щоб змінити рахунок, скасуйте його.</p>}
         {stage.kind === 'groups' ? (
-          <GroupsView key={key} def={s} stage={stage} locked={locked} run={run} onTeam={onTeam} ask={ask} />
+          <GroupsView key={`${key}:${openTable}`} initial={openTable ? 'tables' : 'matches'} def={s} stage={stage} locked={locked} run={run} onTeam={onTeam} ask={ask} />
         ) : (
           <Bracket
             key={key}

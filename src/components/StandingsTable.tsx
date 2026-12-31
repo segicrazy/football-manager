@@ -7,6 +7,7 @@ import { TeamCrest } from './TeamCrest';
 const ZONE_COLOR: Record<ZoneId, string> = {
   champions: 'bg-[#1D4E89] text-white',
   qualification: 'bg-sky-400 text-slate-950',
+  knockout: 'bg-[#0099DB] text-white',
   europe: 'bg-[#7F1734] text-white',
   conference: 'bg-[#C28F14] text-slate-950',
   playoff: 'bg-[#A61C1C] text-white',

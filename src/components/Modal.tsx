@@ -1,8 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useBack } from './useBack';
 
 /** Нативний <dialog>: фокус і Esc працюють самі. На телефоні — шторка знизу. */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+
+  useBack(true, onClose);
 
   useEffect(() => {
     const dialog = ref.current!;

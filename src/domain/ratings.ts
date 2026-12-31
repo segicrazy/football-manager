@@ -108,13 +108,17 @@ export function syncFifa(event: EventState, points: Record<string, number>): { e
   return changed ? { event: { ...event, rated }, points: next } : { event, points };
 }
 
-/** Бонуси єврокубків: за місце в загальній таблиці, за кожен раунд від 1/8, мінімум за основний етап. */
-const UEFA_RULES: Record<string, { place: (rank: number) => number; round: number; minimum: number; out: number[] }> = {
-  // 6 балів за участь + 0.25 за кожне місце від 24-го до 1-го (разом до 12).
-  ucl: { place: (r) => 6 + Math.max(0, 25 - r) * 0.25, round: 1.5, minimum: 0, out: [] },
-  uel: { place: (r) => Math.max(0, 25 - r) * 0.25, round: 1, minimum: 3, out: [] },
-  // 0.125 за місця 24–9 і 0.25 за 8–1 (разом до 4); вибулі у відборі ЛК мають фіксовані бали.
-  uecl: { place: (r) => Math.min(16, Math.max(0, 25 - r)) * 0.125 + Math.max(0, 9 - r) * 0.25, round: 0.5, minimum: 2.5, out: [1, 1.5, 2, 2.5] },
+/**
+ * Бонуси єврокубків: за вихід в основний етап, за місце в загальній таблиці (25–36 — нуль),
+ * за кожен раунд від 1/8. minimum і out — гарантовані бали ЛЄ та ЛК з регламенту.
+ */
+const UEFA_RULES: Record<string, { entry: number; place: (rank: number) => number; round: number; minimum: number; out: number[] }> = {
+  // Місця: 0.5 за кожну сходинку від 24-ї до 1-ї (до 12).
+  ucl: { entry: 6, place: (r) => Math.max(0, 25 - r) * 0.5, round: 1.5, minimum: 0, out: [] },
+  // 0.25 за сходинку (до 6).
+  uel: { entry: 0, place: (r) => Math.max(0, 25 - r) * 0.25, round: 1, minimum: 3, out: [] },
+  // 0.125 за місця 24–9 і 0.25 за 8–1 (до 4); вибулі у відборі ЛК мають фіксовані бали.
+  uecl: { entry: 0, place: (r) => Math.min(16, Math.max(0, 25 - r)) * 0.125 + Math.max(0, 9 - r) * 0.25, round: 0.5, minimum: 2.5, out: [1, 1.5, 2, 2.5] },
 };
 
 /** Бали клубів за один розіграш єврокубка: перемога — 2, нічия — 1, далі бонуси. */
@@ -146,22 +150,25 @@ export function euroPoints(event: EventState, forCountry = false): Record<string
     );
   }
   if (league?.kind === 'groups') {
+    // Бонус за сам вихід нараховується одразу після жеребу.
+    if (rules.entry) league.groups.flat().forEach((id) => add(id, rules.entry));
     stageGames(league).forEach((g) => results(g.homeId, g.awayId, g.homeGoals, g.awayGoals));
     if (isGroupsDone(league)) {
       stageTables(league, 'goals')[0].forEach((row, i) => {
-        points[row.teamId] = Math.max(points[row.teamId] ?? 0, forCountry ? 0 : rules.minimum) + rules.place(i + 1);
+        // Мінімум стосується балів за матчі, бонус за участь сюди не входить.
+        const earned = (points[row.teamId] ?? 0) - rules.entry;
+        points[row.teamId] = rules.entry + Math.max(earned, forCountry ? 0 : rules.minimum) + rules.place(i + 1);
       });
     }
   }
   if (ko?.kind === 'cup') {
     ko.cup.rounds.forEach((ties, r) => {
-      // Стикові матчі (раунд 0) балів не дають; бонус — за вихід в 1/8 і кожен наступний раунд.
+      // За стикові матчі (раунд 0) бонусу немає — лише за вихід в 1/8 і кожен наступний раунд.
       if (r === 0) return;
       ties.forEach((t) => [t.homeId, t.awayId].forEach((id) => id && add(id, rules.round)));
     });
-    stageGames(ko)
-      .filter((g) => g.ties <= 8 && !g.key.startsWith('0.'))
-      .forEach((g) => results(g.homeId, g.awayId, g.homeGoals, g.awayGoals));
+    // Самі матчі рахуються всі, разом зі стиковими.
+    stageGames(ko).forEach((g) => results(g.homeId, g.awayId, g.homeGoals, g.awayGoals));
   }
   return points;
 }

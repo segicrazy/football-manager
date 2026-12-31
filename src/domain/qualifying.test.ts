@@ -4,7 +4,8 @@ import { initialState, reducer, type Action } from '../state/reducer';
 import { eventOf, type EventOp } from '../state/events';
 import { deserialize, serialize } from '../state/save';
 import { winnerOf } from './cup';
-import { recentGames, teamHistory } from './stats';
+import { records } from './records';
+import { allGames, recentGames, teamHistory } from './stats';
 import type { GameState } from './types';
 
 const CUPS = ['ucl', 'uel', 'uecl'] as const;
@@ -64,5 +65,16 @@ describe('drawing a blocked stage', () => {
     expect(eventOf(state, 'uecl').stages).toEqual({});
     const uel = eventOf(state, 'uel').stages.q!;
     expect(uel.kind === 'cup' && uel.cup.rounds[0].every((t) => t.homeGoals === null)).toBe(true);
+  });
+});
+
+describe('record book', () => {
+  it('looks through every match, qualifying included', () => {
+    const state = CUPS.reduce((s, id) => act(s, id, { type: 'autoQualifying' }), act(initialState(), 'ucl', { type: 'enableQualifying' }));
+    const games = allGames(state);
+    expect(games.length).toBeGreaterThan(0);
+    const most = Math.max(...games.map((g) => g.homeGoals + g.awayGoals));
+    const found = records(state).find((r) => r.id === 'goalfest');
+    expect(found?.value ?? 0).toBe(most >= 6 ? most : 0);
   });
 });

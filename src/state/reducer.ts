@@ -52,6 +52,8 @@ export type Action =
   | { type: 'cupAutoAll'; cupId: string }
   | { type: 'cupDraw'; cupId: string; round: number }
   | { type: 'cupClearRound'; cupId: string; round: number; removePairs: boolean }
+  /** Усі раунди кубка одразу. */
+  | { type: 'cupReset'; cupId: string }
   | { type: 'superSetPair'; pair: [string, string] | null }
   | { type: 'superSetScore'; field: cups.ScoreField; value: number | null }
   | { type: 'superClear' }
@@ -185,6 +187,8 @@ export function reduceCup(cup: Cup, action: Action, randomScore: RandomScore): C
       return cups.drawCupRound(cup, action.round);
     case 'cupClearRound':
       return cups.clearRound(cup, action.round, action.removePairs);
+    case 'cupReset':
+      return cups.resetCup(cup);
     default:
       return cup;
   }
@@ -728,7 +732,11 @@ export function reducer(state: GameState, action: Action): GameState {
     const { cupId } = action as { cupId: string };
     const cup = season.cups[cupId];
     if (!cup) return state;
-    const next = reduceCup(cup, action, randomScore);
+    // Кубок країни повертається точно до стану на початку сезону.
+    const next =
+      action.type === 'cupReset'
+        ? createSeason(id, season.startYear, state.history.find((s) => s.leagueId === id && s.startYear === season.startYear - 1), state.moves).cups[cupId]
+        : reduceCup(cup, action, randomScore);
     return next === cup ? state : withSeason({ ...season, cups: { ...season.cups, [cupId]: next } });
   }
   if (action.type.startsWith('super')) return withSeason(reduceSuperCup(season, action, randomScore));

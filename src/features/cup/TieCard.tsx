@@ -41,8 +41,8 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
   const row = (teamId: string | null, goals: ScoreField, second: ScoreField, penField: ScoreField) => {
     const team = teamId ? getTeam(teamId) : null;
     const name = team?.name ?? 'Ще невідомо';
-    const input = (field: ScoreField, label: string) => (
-      <ScoreInput compact value={tie[field] ?? null} label={`${label}: ${name}`} disabled={!ready || locked} onChange={(v) => onScore(field, v)} />
+    const input = (field: ScoreField, label: string, order: number) => (
+      <ScoreInput order={order} compact value={tie[field] ?? null} label={`${label}: ${name}`} disabled={!ready || locked} onChange={(v) => onScore(field, v)} />
     );
     const tone = winner ? (winner === teamId ? 'font-bold text-white' : 'text-slate-500') : team ? 'font-medium' : 'text-slate-500';
     return (
@@ -51,15 +51,15 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
           {team ? <TeamCrest team={team} size={20} /> : <span className="size-5 shrink-0 rounded border border-dashed border-slate-600" />}
           <span className={`truncate text-sm ${tone}`}>{name}</span>
         </button>
-        {draw && input(penField, 'Пенальті')}
-        {input(goals, double ? 'Голи, 1-й матч' : 'Голи')}
-        {double && input(second, 'Голи, 2-й матч')}
+        {draw && input(penField, 'Пенальті', 3)}
+        {input(goals, double ? 'Голи, 1-й матч' : 'Голи', 1)}
+        {double && input(second, 'Голи, 2-й матч', 2)}
       </div>
     );
   };
 
   return (
-    <div className={`card flex w-full items-center gap-1 py-1 pr-1 pl-2 ${winner ? 'card-played' : ''} ${derby ? 'ring-1 ring-rose-400/80 ring-inset' : ''}`}>
+    <div data-tie="" className={`card flex w-full items-center gap-1 py-1 pr-1 pl-2 ${winner ? 'card-played' : ''} ${derby ? 'ring-1 ring-rose-400/80 ring-inset' : ''}`}>
       <div className="min-w-0 flex-1">
         {(derby || note) && (
           <span className="mt-0.5 flex gap-1">

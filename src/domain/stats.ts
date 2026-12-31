@@ -119,6 +119,15 @@ function gameDates(state: GameState, games: readonly GameEntry[]): number[] {
   });
 }
 
+/** Матчі всіх турнірів і сезонів у порядку проведення. */
+export function orderedGames(state: GameState, games: GameEntry[] = allGames(state)): GameEntry[] {
+  const dates = gameDates(state, games);
+  return games
+    .map((game, i) => ({ game, date: dates[i] }))
+    .sort((a, b) => a.date - b.date)
+    .map(({ game }) => game);
+}
+
 export interface FormGame {
   game: GameEntry;
   result: Result;
@@ -126,12 +135,7 @@ export interface FormGame {
 
 /** Усі зіграні матчі команди в усіх турнірах і сезонах, від старішого до новішого. */
 export function teamHistory(state: GameState, teamId: string): GameEntry[] {
-  const games = allGames(state).filter((g) => g.homeId === teamId || g.awayId === teamId);
-  const dates = gameDates(state, games);
-  return games
-    .map((game, i) => ({ game, date: dates[i] }))
-    .sort((a, b) => a.date - b.date)
-    .map(({ game }) => game);
+  return orderedGames(state, allGames(state).filter((g) => g.homeId === teamId || g.awayId === teamId));
 }
 
 /** Підсумок дербі команди; null — дербі вона ще не грала. */

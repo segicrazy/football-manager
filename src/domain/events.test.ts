@@ -211,8 +211,9 @@ describe('European cups', () => {
     const place = table.findIndex((r) => r.teamId === winner) + 1;
     const ko = event.stages.ko;
     if (ko.kind !== 'cup') throw new Error();
-    let expected = 6 + Math.max(0, 25 - place) * 0.25 + 2 * table[place - 1].won + table[place - 1].drawn + 6;
-    ko.cup.rounds.slice(1).flat().forEach((t) => {
+    let expected = 6 + Math.max(0, 25 - place) * 0.5 + 2 * table[place - 1].won + table[place - 1].drawn + 6;
+    // Матчі стикового раунду теж дають бали.
+    ko.cup.rounds.flat().forEach((t) => {
       if (t.homeId !== winner && t.awayId !== winner) return;
       const own = t.homeId === winner ? [t.homeGoals, t.homeGoals2] : [t.awayGoals, t.awayGoals2];
       const rival = t.homeId === winner ? [t.awayGoals, t.awayGoals2] : [t.homeGoals, t.homeGoals2];

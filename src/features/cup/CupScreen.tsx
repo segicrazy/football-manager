@@ -117,10 +117,16 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, startAtFinal, dis
   };
 
   const clear = (r: number) =>
-    ask(`Очистити раунд «${cup.names[r]}»?`, [
-      { label: 'Лише рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: false }) },
-      ...(fixed ? [] : [{ label: 'Пари й рахунки', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: true }) }]),
+    ask(`Очистити «${cup.names[r]}» чи весь кубок «${name}»? Очищення всього кубка скидає всі раунди.`, [
+      ...(canClearRound(cup, r)
+        ? [
+            { label: 'Очистити цю стадію (лише рахунки)', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: false }) },
+            ...(fixed ? [] : [{ label: 'Очистити цю стадію (пари й рахунки)', run: () => dispatch({ type: 'cupClearRound', cupId, round: r, removePairs: true }) }]),
+          ]
+        : []),
+      { label: 'Очистити весь кубок', run: () => dispatch({ type: 'cupReset', cupId }) },
     ]);
+  const scored = cup.rounds.some((ties) => ties.some(hasScore));
 
   const canAuto = (r: number) => {
     const ties = cup.rounds[r];
@@ -141,7 +147,7 @@ export function Bracket({ cup, cupId, name, legsChoice, stage, startAtFinal, dis
         <div className="flex gap-1">
           {!fixed && tool('🔀', 'Жереб', !canDraw(cup, r), () => draw(r))}
           {tool('🎲', 'Авто', !canAuto(r), () => dispatch({ type: 'cupAutoRound', cupId, round: r }), stage ? '' : 'btn-primary')}
-          {tool('🧹', 'Очистити', !canClearRound(cup, r), () => clear(r))}
+          {tool('🧹', 'Очистити', !scored && !canClearRound(cup, r), () => clear(r))}
           {tool('⏩', 'Дограти все', isCupDone(cup), () => dispatch({ type: 'cupAutoAll', cupId }))}
         </div>
         {legsChoice && cup.rounds[r].length === 2 && (

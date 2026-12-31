@@ -1,3 +1,5 @@
+import { teamStory } from './state/timeline';
+import { useBack } from './components/useBack';
 import { useEffect, useMemo, useState } from 'react';
 import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
@@ -54,7 +56,7 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
 ];
 
 export default function App({ loaded }: { loaded: Loaded }) {
-  const { state, season, dispatch, saveFailed, undoLabel, revert } = useGame(loaded);
+  const { state, season, dispatch, saveFailed, undoLabel, revert, dismissUndo } = useGame(loaded);
   const [tab, setTab] = useState<Tab>('home');
   const [eventId, setEventId] = useState('world-cup');
   const [rankingView, setRankingView] = useState<RankingView>('fifa');
@@ -62,6 +64,8 @@ export default function App({ loaded }: { loaded: Loaded }) {
   const [home, setHome] = useState<HomeSelection>({ mode: 'real', category: 'clubs' });
   const [creating, setCreating] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
+  /** Зростає щоразу, коли з панелі просять таблицю відкритого єврокубка. */
+  const [tableRequest, setTableRequest] = useState(0);
   /** Чи обрано лігу або турнір; повернення на Головну скидає вибір. */
   const [picked, setPicked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -152,10 +156,14 @@ export default function App({ loaded }: { loaded: Loaded }) {
 
   const go = (next: Tab, fromNav = false) => {
     setTab(next);
+    setTableRequest(0);
     if (next === 'home') setPicked(false);
     else if (!fromNav && (next === 'matches' || next === 'table' || next === 'cup')) setPicked(true);
     document.getElementById('scroller')?.scrollTo({ top: 0 });
   };
+
+  // Жест «назад» з будь-якого розділу веде на Головну, а не закриває застосунок.
+  useBack(tab !== 'home', () => go('home'));
 
   const openCustom = (t: CustomTournament) => {
     dispatch({ type: 'openCustom', id: t.id });
@@ -185,7 +193,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
     return Array.from({ length: last }, (_, r) => computeStandings(ids, scored.filter((m) => m.round <= r + 1)).findIndex((row) => row.teamId === id) + 1);
   };
 
-  const book = useMemo(() => records(state), [state.seasons, state.history]);
+  const book = useMemo(() => records(state), [state.seasons, state.history, state.events, state.eventHistory, state.customs]);
   const [seenBook, setSeenBook] = useState(book);
   const [broken, setBroken] = useState<RecordEntry | null>(null);
   if (seenBook !== book) {
@@ -199,7 +207,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
   }
   useEffect(() => {
     if (!broken) return;
-    const timer = setTimeout(() => setBroken(null), 5000);
+    const timer = setTimeout(() => setBroken(null), 3000);
     return () => clearTimeout(timer);
   }, [broken]);
 
@@ -252,6 +260,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
           }
         }
         trophies={trophies(state, teamId)}
+        story={() => teamStory(state, teamId)}
         strength={strengthOf(state, teamId)}
         onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
         onFullStats={
@@ -523,7 +532,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
         )}
         {tab === 'history' && <HistoryScreen state={state} dispatch={dispatch} />}
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
-        {tab === 'event' && <EventScreen eventId={eventId} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
+        {tab === 'event' && <EventScreen eventId={eventId} openTable={tableRequest} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>
       </div>
       </div>
@@ -534,6 +543,12 @@ export default function App({ loaded }: { loaded: Loaded }) {
             key={id}
             type="button"
             onClick={() => {
+              // У єврокубку «Таблиця» — це його загальна таблиця, а не вибір ліги.
+              if (id === 'table' && tab === 'event' && eventDef(eventId).kind === 'euro') {
+                setTableRequest((n) => n + 1);
+                document.getElementById('scroller')?.scrollTo({ top: 0 });
+                return;
+              }
               // Вхід із панелі завжди показує всі команди та всі країни.
               if (id === 'stats') setStats((s) => ({ ...s, view: 'teams' }));
               if (id === 'home') setHome((h) => ({ ...h, filter: undefined }));
@@ -549,10 +564,13 @@ export default function App({ loaded }: { loaded: Loaded }) {
       </nav>
 
       {undoLabel && (
-        <div role="status" className="toast-in fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-600 bg-slate-800 py-1.5 pr-1.5 pl-3 shadow-xl lg:bottom-4">
+        <div role="status" data-undo="" className="toast-in fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-600 bg-slate-800 py-1.5 pr-1.5 pl-3 shadow-xl lg:bottom-4">
           <span className="text-sm">{undoLabel}</span>
           <button type="button" className="btn btn-primary" onClick={revert}>
             ↶ Скасувати
+          </button>
+          <button type="button" className="icon-btn !h-11 text-xl" onClick={dismissUndo} aria-label="Закрити повідомлення">
+            ×
           </button>
         </div>
       )}

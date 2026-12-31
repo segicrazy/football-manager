@@ -4,6 +4,7 @@ import { COUNTRIES } from '../../data/countries';
 import { CONFEDERATIONS } from '../../data/nations';
 import { stageName } from '../../domain/cup';
 import { seasonLabel } from '../../domain/season';
+import { CompareCard } from './CompareCard';
 import { headToHead, statsOwnTeams, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
 
@@ -92,6 +93,8 @@ export function H2HView({ state, a: savedA, b: savedB, onChange }: Props) {
 
       {result && (
         <>
+          <CompareCard state={state} a={a} b={b} />
+
           <div className="card space-y-3 p-3 text-center">
             <p className="text-sm text-slate-400">Всього ігор: {result.games.length}</p>
             <div className="grid grid-cols-3 tabular-nums">

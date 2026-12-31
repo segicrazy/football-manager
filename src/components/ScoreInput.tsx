@@ -6,14 +6,19 @@ interface Props {
   onChange: (value: number | null) => void;
   disabled?: boolean;
   compact?: boolean;
+  /** Черга всередині картки матчу для власної клавіатури. */
+  order?: number;
 }
 
-export function ScoreInput({ value, label, onChange, disabled, compact }: Props) {
+export function ScoreInput({ value, label, onChange, disabled, compact, order }: Props) {
   return (
     <input
       type="text"
       inputMode={TOUCH ? 'none' : 'numeric'}
       data-score=""
+      data-order={order}
+      // Лише для читання: системна клавіатура не зможе відкритися поверх нашої.
+      readOnly={TOUCH}
       pattern="[0-9]*"
       autoComplete="off"
       enterKeyHint="done"

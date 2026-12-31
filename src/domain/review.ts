@@ -62,10 +62,34 @@ export interface Extreme {
   played: number;
 }
 
+export interface CountryWinners {
+  id: string;
+  name: string;
+  winners: { title: string; teamId: string }[];
+}
+
+/** Чемпіон і володарі кубків кожної країни; чемпіонат — лише дограний, кубок — щойно зіграно фінал. */
+function countryWinners(state: GameState, year: number): CountryWinners[] {
+  return COUNTRIES.flatMap((c) => {
+    const season = state.seasons[c.leagueId];
+    const summary =
+      state.history.find((s) => s.leagueId === c.leagueId && s.startYear === year) ??
+      (season?.startYear === year ? summarizeSeason(seasonLeague(season), season) : null);
+    if (!summary) return [];
+    const winners = [
+      { title: getLeague(c.leagueId).name, teamId: summary.leagueComplete ? summary.championId : null },
+      ...c.cups.map((def, i) => ({ title: def.name, teamId: i === 0 ? summary.cupWinnerId : (summary.otherCups?.[def.id] ?? null) })),
+      { title: c.superCup?.name ?? 'Суперкубок', teamId: summary.superCup?.winnerId ?? null },
+    ].flatMap((w) => (w.teamId ? [{ title: w.title, teamId: w.teamId }] : []));
+    return winners.length ? [{ id: c.id, name: c.name, winners }] : [];
+  });
+}
+
 export interface SeasonReview {
   year: number;
   euro: { id: string; name: string; icon: string; winner: string | null }[];
-  champions: { league: string; teamId: string }[];
+  champions: { league: string; leagueId: string; teamId: string }[];
+  countries: CountryWinners[];
   sensation: Mover | null;
   disappointment: Mover | null;
   /** Найсильніший клуб, що вилетів, — якщо це справді гранд своєї ліги. */
@@ -98,7 +122,7 @@ export function seasonReview(state: GameState, year: number): SeasonReview {
   const summaries = finishedSeasons(state).filter((s) => s.startYear === year);
   // Спершу найсильніші ліги — за силою чемпіона.
   const champions = summaries
-    .flatMap((s) => (s.championId ? [{ league: getLeague(s.leagueId).name, teamId: s.championId }] : []))
+    .flatMap((s) => (s.championId ? [{ league: getLeague(s.leagueId).name, leagueId: s.leagueId, teamId: s.championId }] : []))
     .sort((a, b) => getTeam(b.teamId).strength - getTeam(a.teamId).strength);
   const rows = summaries.flatMap((s) => s.table).filter((r) => r.played >= 10);
   const rate = (goals: number, played: number) => goals / played;
@@ -110,6 +134,7 @@ export function seasonReview(state: GameState, year: number): SeasonReview {
     year,
     euro: EURO.map((e) => ({ id: e.id, name: e.name, icon: e.icon, winner: euroWinner(state, e.id, year) })),
     champions,
+    countries: countryWinners(state, year),
     sensation,
     disappointment,
     fallen: relegated && getTeam(relegated).strength >= 55 ? relegated : null,

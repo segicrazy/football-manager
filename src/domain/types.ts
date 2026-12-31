@@ -29,7 +29,7 @@ export interface Team {
   confederation?: Confederation;
 }
 
-export type ZoneId = 'champions' | 'qualification' | 'europe' | 'conference' | 'playoff' | 'relegation';
+export type ZoneId = 'champions' | 'qualification' | 'europe' | 'conference' | 'playoff' | 'relegation' | 'knockout';
 
 export interface Zone {
   id: ZoneId;

@@ -16,13 +16,14 @@ interface Props {
   run: (op: EventOp) => void;
   onTeam: (teamId: string) => void;
   ask: Ask;
+  initial?: 'matches' | 'tables';
 }
 
 const groupName = (i: number) => `Група ${'ABCDEFGHIJKL'[i]}`;
 
 /** Груповий етап або загальна таблиця: тури, матчі, таблиці. */
-export function GroupsView({ def, stage, locked, run, onTeam, ask }: Props) {
-  const [view, setView] = useState<'matches' | 'tables'>('matches');
+export function GroupsView({ def, stage, locked, run, onTeam, ask, initial = 'matches' }: Props) {
+  const [view, setView] = useState<'matches' | 'tables'>(initial);
   const [group, setGroup] = useState(-1);
   const many = stage.groups.length > 1;
   const rounds = stageRounds(stage);

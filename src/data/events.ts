@@ -801,7 +801,7 @@ function euroCup({ main, pots, newcomers, ties, joins = [], toLeague = [], exter
         tiebreak: 'goals',
         zones: [
           zone('champions', 1, 8, '1/8 фіналу'),
-          zone('playoff', 9, 24, 'Стикові матчі'),
+          zone('knockout', 9, 24, 'Стикові матчі'),
           zone('relegation', 25, 36, 'Виліт'),
         ],
         draw: (ctx) => {

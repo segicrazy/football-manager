@@ -187,6 +187,13 @@ function propagate(prev: Cup, next: Cup): Cup {
 const replaceRound = (cup: Cup, round: number, ties: Tie[]): Cup =>
   propagate(cup, { ...cup, rounds: cup.rounds.map((old, r) => (r === round ? ties : old)) });
 
+/** Увесь кубок без результатів: від фіналу до першого раунду. Пари жеребів наступних раундів теж зникають. */
+export function resetCup(cup: Cup): Cup {
+  let next = cup;
+  for (let r = cup.rounds.length - 1; r >= 0; r--) next = clearRound(next, r, r > 0 && next.redraw);
+  return next;
+}
+
 /** Ручна пара. Команда, яка вже стоїть в іншій парі раунду, міняється місцями. */
 export function setPair(cup: Cup, round: number, slot: number, homeId: string | null, awayId: string | null): Cup {
   if (homeId !== null && homeId === awayId) return cup;

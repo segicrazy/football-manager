@@ -21,6 +21,7 @@ const MASS: Partial<Record<Action['type'], string>> = {
   cupAutoRound: 'Раунд зіграно',
   cupDraw: 'Жеребкування проведено',
   cupClearRound: 'Раунд очищено',
+  cupReset: 'Кубок очищено',
   resetCustom: 'Турнір почато заново',
   deleteCustom: 'Турнір видалено',
 };
@@ -74,8 +75,16 @@ export function useGame(loaded: Loaded) {
 
   useEffect(() => {
     if (!undo?.after) return;
-    const timer = setTimeout(() => setUndo(null), 10000);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => setUndo(null), 3000);
+    // Тап деінде теж ховає повідомлення.
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Element && e.target.closest('[data-undo]'))) setUndo(null);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointerdown', away);
+    };
   }, [undo]);
 
   useEffect(() => {
@@ -110,5 +119,7 @@ export function useGame(loaded: Loaded) {
     setUndo(null);
   };
 
-  return { state, season: state.seasons[state.activeLeagueId], dispatch, saveFailed, undoLabel: undo?.after ? undo.label : null, revert };
+  const dismissUndo = () => setUndo(null);
+
+  return { state, season: state.seasons[state.activeLeagueId], dispatch, saveFailed, undoLabel: undo?.after ? undo.label : null, revert, dismissUndo };
 }
