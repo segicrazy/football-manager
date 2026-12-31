@@ -112,3 +112,26 @@ export function teamForms(matches: readonly Match[], limit = 5): Map<string, Res
 
 export const teamForm = (teamId: string, matches: readonly Match[], limit = 5): Result[] =>
   teamForms(matches, limit).get(teamId) ?? [];
+
+export type TableSplit = 'home' | 'away' | 'last5';
+
+/** Таблиця лише домашніх, лише виїзних матчів або за п'ятьма останніми матчами кожної команди. */
+export function computeSplit(teamIds: readonly string[], matches: readonly Match[], split: TableSplit, nameOf: (id: string) => string = (id) => id): StandingRow[] {
+  const rows = new Map(teamIds.map((id) => [id, emptyRow(id)]));
+  const played = matches.filter((m) => m.homeGoals !== null && m.awayGoals !== null).sort((a, b) => b.round - a.round);
+  const count = (teamId: string, scored: number, conceded: number) => {
+    const row = rows.get(teamId);
+    if (!row || (split === 'last5' && row.played >= 5)) return;
+    row.played++;
+    row.goalsFor += scored;
+    row.goalsAgainst += conceded;
+    row.goalDiff += scored - conceded;
+    row.points += scored > conceded ? 3 : scored === conceded ? 1 : 0;
+    row[scored > conceded ? 'won' : scored === conceded ? 'drawn' : 'lost']++;
+  };
+  for (const m of played) {
+    if (split !== 'away') count(m.homeId, m.homeGoals!, m.awayGoals!);
+    if (split !== 'home') count(m.awayId, m.awayGoals!, m.homeGoals!);
+  }
+  return [...rows.values()].sort((a, b) => b.points - a.points || b.goalDiff - a.goalDiff || b.goalsFor - a.goalsFor || nameOf(a.teamId).localeCompare(nameOf(b.teamId), 'uk'));
+}

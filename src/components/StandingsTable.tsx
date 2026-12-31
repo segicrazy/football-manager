@@ -54,9 +54,11 @@ interface Props {
   onTeam?: (teamId: string) => void;
   /** Останні результати команд; без них колонки «Форма» немає. */
   forms?: ReadonlyMap<string, Result[]>;
+  /** Уже вирішене: достроковий чемпіон і вибулі. */
+  marks?: ReadonlyMap<string, 'champion' | 'relegated'>;
 }
 
-export function StandingsTable({ rows, zones = [], title, legend = true, onTeam, forms }: Props) {
+export function StandingsTable({ rows, zones = [], title, legend = true, onTeam, forms, marks }: Props) {
   const zoneAt = (position: number) => zones.find((z) => position >= z.from && position <= z.to);
   const extra = forms ? FORM_WIDTH : 0;
   const minWidth = RANK_WIDTH + TEAM_MIN_WIDTH + COLUMNS.reduce((sum, c) => sum + c.width, 0) + extra;
@@ -97,6 +99,16 @@ export function StandingsTable({ rows, zones = [], title, legend = true, onTeam,
                 <>
                   <TeamCrest team={team} size={26} />
                   <span className={`min-w-0 truncate py-1 font-semibold tracking-tight whitespace-nowrap ${(team.short ?? team.name).length > 14 ? 'text-[13px]' : 'text-[15px]'}`}>{team.short ?? team.name}</span>
+                  {marks?.get(row.teamId) === 'champion' && (
+                    <span className="shrink-0 rounded bg-amber-400 px-1 text-[10px] font-bold text-slate-950" title="Достроковий чемпіон">
+                      Ч
+                    </span>
+                  )}
+                  {marks?.get(row.teamId) === 'relegated' && (
+                    <span className="shrink-0 rounded bg-red-600 px-1 text-[10px] font-bold text-white" title="Достроково вибув">
+                      В
+                    </span>
+                  )}
                 </>
               );
               // У двоетапній лізі групи розділені помітною лінією.
@@ -144,6 +156,11 @@ export function StandingsTable({ rows, zones = [], title, legend = true, onTeam,
           </tbody>
         </table>
       </div>
+      {marks && marks.size > 0 && (
+        <p className="border-t border-slate-800 px-3 py-2 text-xs text-slate-400">
+          <b className="text-amber-300">Ч</b> — достроковий чемпіон, <b className="text-red-400">В</b> — достроково вибув
+        </p>
+      )}
       {legend && zones.length > 0 && (
         <div className="border-t border-slate-800">
           <ZoneLegend zones={zones} />

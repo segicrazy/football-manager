@@ -1,4 +1,5 @@
 import { LineChart } from './Charts';
+import { percent, type Chance } from '../domain/chances';
 import { applyTheme, themeTeam } from '../theme';
 import { useState } from 'react';
 import type { SeasonStory } from '../state/timeline';
@@ -17,6 +18,10 @@ import { TeamCrest } from './TeamCrest';
 interface Props {
   /** Місце після кожного зіграного туру. */
   positions?: number[];
+  /** Місце клубу в кожному дограному сезоні. */
+  places: { label: string; value: number }[];
+  /** Шанси в поточному чемпіонаті. */
+  odds?: () => Chance;
   /** Сила по сезонах, останній — поточний. */
   ratings?: { label: string; value: number }[];
   teamId: string;
@@ -153,10 +158,11 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ positions, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, story, onClose }: Props) {
+export function TeamModal({ positions, places, odds, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, story, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
+  const [chance] = useState(() => odds?.());
   const position = rows.findIndex((r) => r.teamId === teamId) + 1;
   const row = rows[position - 1];
   const stats: [string, string | number][] = row
@@ -220,6 +226,26 @@ export function TeamModal({ positions, ratings, teamId, games, totals, derby, ta
             № {ranking.rank} <Move value={ranking.move} /> · {ranking.points}
           </span>
         </p>
+      )}
+
+      {chance && (
+        <p className="rounded-lg bg-slate-800 px-3 py-2 text-sm">
+          <span className="text-slate-300">Шанси: </span>
+          титул <b>{percent(chance.title)}</b> · єврокубки <b>{percent(chance.europe)}</b> · виліт <b>{percent(chance.relegation)}</b>
+        </p>
+      )}
+
+      {places.length > 0 && (
+        <section aria-label="Місця по сезонах">
+          <LineChart invert max={Math.max(rows.length, ...places.map((p) => p.value))} values={places.map((p) => p.value)} labels={places.map((p) => p.label)} label="Місце по сезонах" />
+          <ul className="flex flex-wrap gap-1.5 text-xs">
+            {places.map((p) => (
+              <li key={p.label} className="rounded bg-slate-800 px-2 py-1">
+                <span className="text-slate-400">{p.label}</span> <b>{p.value}-е</b>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {positions && (

@@ -3,7 +3,6 @@ import { useBack } from './components/useBack';
 import { useEffect, useMemo, useState } from 'react';
 import type { Ask, Choice } from './components/ask';
 import { Modal } from './components/Modal';
-import { StandingsTable } from './components/StandingsTable';
 import { TeamModal, teamGames } from './components/TeamModal';
 import { getLeague, getTeam, nameOf } from './data';
 import { countryOf } from './data/countries';
@@ -13,7 +12,7 @@ import { editionLabel, eventWinner } from './domain/event';
 import { roundDate, shortDate } from './domain/calendar';
 import { fifaRanking, uefaRanking } from './domain/ratings';
 import { seasonLabel, seasonLeague, seasonTable, isLeagueComplete } from './domain/season';
-import { computeStandings, teamForm, teamForms } from './domain/standings';
+import { computeStandings, teamForm } from './domain/standings';
 import { computeTeamStats, derbyTotals, recentGames, teamHistory } from './domain/stats';
 import type { CustomTournament, Match } from './domain/types';
 import { CreateTournament } from './features/constructor/CreateTournament';
@@ -22,7 +21,9 @@ import { EventScreen } from './features/event/EventScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
 import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
+import { chances } from './domain/chances';
 import { SeasonReviewModal } from './features/review/SeasonReview';
+import { LeagueTable } from './features/league/LeagueTable';
 import { DoubleWatch } from './components/DoubleWatch';
 import { CalendarScreen } from './features/calendar/CalendarScreen';
 import { CareerScreen } from './features/career/CareerScreen';
@@ -269,6 +270,18 @@ export default function App({ loaded }: { loaded: Loaded }) {
           }
         }
         trophies={trophies(state, teamId)}
+        odds={
+          !own && home && home.matches.some((m) => m.homeGoals === null) && table.some((r) => r.played)
+            ? () => chances({ rows: table, matches: home.matches, rounds: totalRounds(home), zones: getLeague(home.leagueId).zones }, (id) => strengthOf(state, id), 1000).find((c) => c.teamId === teamId)!
+            : undefined
+        }
+        places={[
+          ...state.history.flatMap((h) => {
+            const at = h.table.findIndex((r) => r.teamId === teamId);
+            return at >= 0 && h.leagueComplete ? [{ label: seasonLabel(h.startYear), value: at + 1 }] : [];
+          }),
+          ...(home && isLeagueComplete(seasonLeague(home), home) ? [{ label: seasonLabel(home.startYear), value: seasonTable(seasonLeague(home), home).findIndex((r) => r.teamId === teamId) + 1 }] : []),
+        ]}
         story={() => teamStory(state, teamId)}
         strength={strengthOf(state, teamId)}
         onStrength={(value) => dispatch({ type: 'setStrength', teamId, value })}
@@ -445,10 +458,10 @@ export default function App({ loaded }: { loaded: Loaded }) {
               />
             </div>
             <div className={`min-w-0 ${tab === 'table' ? 'fade-in' : 'hidden lg:block'}`}>
-              <StandingsTable
-                forms={teamForms(matches)}
-                rows={rows}
-                zones={custom ? customZones(custom) : league.zones}
+              <LeagueTable
+                key={custom ? custom.id : season.leagueId}
+                league={{ rows, matches, rounds: custom ? customRounds(custom) : totalRounds(season), zones: custom ? customZones(custom) : league.zones }}
+                strength={(id) => strengthOf(state, id)}
                 onTeam={setTeamId}
               />
               <button
