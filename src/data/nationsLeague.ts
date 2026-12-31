@@ -92,17 +92,20 @@ export function nextLeagues(event: EventState): string[][] {
 
 const zone = (id: Zone['id'], from: number, to: number, label: string): Zone => ({ id, from, to, label });
 
+/** Вага матчу групи за лігою: перемоги в нижчих лігах коштують менше. */
+const WEIGHT = [15, 10, 6, 3];
+
 const league = (index: number, name: string, zones: Zone[]): StageDef => ({
   id: LEAGUES[index],
   name,
   section: 'finals',
   needs: [],
   zones,
-  importance: () => 15,
+  importance: () => WEIGHT[index],
   draw: (ctx) => leagueStage(ctx, index),
 });
 
-const knockout = (stage: Omit<StageDef, 'section' | 'importance'>): StageDef => ({ ...stage, section: 'finals', importance: () => 25, lossCounts: true });
+const knockout = (stage: Omit<StageDef, 'section'>): StageDef => ({ importance: () => 25, ...stage, section: 'finals', lossCounts: true });
 
 export const nationsLeague: EventDef = {
   id: NATIONS_LEAGUE,
@@ -119,7 +122,7 @@ export const nationsLeague: EventDef = {
     league(2, 'Ліга C', [zone('champions', 1, 1, 'Підвищення в Лігу B'), zone('qualification', 2, 2, 'Стики за Лігу B'), zone('playoff', 4, 4, 'Два кращі — стики, два гірші — виліт')]),
     league(3, 'Ліга D', [zone('champions', 1, 1, 'Підвищення в Лігу C'), zone('qualification', 2, 2, 'Стики за Лігу C')]),
     knockout({ id: 'qf', name: '1/4', needs: ['a'], draw: quarterfinals }),
-    knockout({ id: 'po', name: 'Стики', needs: ['a', 'b', 'c', 'd'], draw: (ctx) => singleRound('Стикові матчі', playoffPairs(ctx.event, ctx.rng)) }),
+    knockout({ id: 'po', name: 'Стики', needs: ['a', 'b', 'c', 'd'], importance: () => 10, draw: (ctx) => singleRound('Стикові матчі', playoffPairs(ctx.event, ctx.rng)) }),
     knockout({
       id: 'finals',
       name: 'Фінал 4',

@@ -55,6 +55,16 @@ interface CountedGame {
   awayPens: number | null;
 }
 
+/**
+ * Вага регіону: перемоги там, де суперники слабші, дають менше — інакше збірні Азії чи Океанії
+ * обганяли б європейців на самих відбіркових матчах. Чемпіонат світу й Ліга націй мають свою вагу.
+ */
+const EVENT_WEIGHT: Record<string, number> = { 'gold-cup': 0.6, afcon: 0.7, 'asian-cup': 0.6, 'ofc-cup': 0.3 };
+const QUALIFYING_WEIGHT: [string, number][] = [['caf', 0.6], ['ccf', 0.6], ['afc', 0.5], ['ofc', 0.3], ['ic', 0.8]];
+
+const regionWeight = (eventId: string, stageId: string) =>
+  eventId === 'world-cup' ? (QUALIFYING_WEIGHT.find(([prefix]) => stageId.startsWith(prefix))?.[1] ?? 1) : (EVENT_WEIGHT[eventId] ?? 1);
+
 /** Зіграні матчі турніру збірних у порядку етапів і турів. */
 function countedGames(event: EventState): CountedGame[] {
   return eventDef(event.id).stages.flatMap((def: StageDef) => {
@@ -64,7 +74,7 @@ function countedGames(event: EventState): CountedGame[] {
       ...g,
       key: `${def.id}:${g.key}`,
       sign: `${g.homeGoals}-${g.awayGoals}-${g.homePens ?? ''}-${g.awayPens ?? ''}`,
-      importance: def.importance!(g.ties),
+      importance: round2(def.importance!(g.ties) * regionWeight(event.id, def.id)),
       noLoss: def.section === 'finals' && stage.kind === 'cup' && !def.lossCounts,
     }));
   });
@@ -184,8 +194,19 @@ export const uefaYear = (state: GameState): number =>
  * Важливість матчу клубного рейтингу: [кваліфікація, основний етап, плей-оф].
  * Ліга чемпіонів важить найбільше, щоб рейтинг не було вигідно набирати в Лізі конференцій.
  */
-const CLUB_IMPORTANCE: Record<string, [number, number, number]> = { ucl: [20, 30, 40], uel: [15, 22, 30], uecl: [10, 16, 22] };
-const SUPER_CUP_IMPORTANCE = 30;
+const CLUB_IMPORTANCE: Record<string, [number, number, number]> = { ucl: [6, 30, 40], uel: [4, 18, 24], uecl: [2, 9, 12] };
+const SUPER_CUP_IMPORTANCE = 20;
+/**
+ * Бонуси за стадії: [основний етап, стиковий раунд, 1/8, 1/4, 1/2, фінал, перемога].
+ * Сам вихід в основний етап ЛЧ (25) дорожчий за всі бонуси переможця ЛК (19).
+ */
+export const CLUB_BONUS: Record<string, readonly number[]> = {
+  ucl: [25, 5, 10, 12, 14, 16, 20],
+  uel: [8, 2, 4, 5, 6, 7, 9],
+  uecl: [3, 1, 2, 2.5, 3, 3.5, 4],
+};
+/** Номер раунду фіналу в сітці плей-оф: стики, 1/8, 1/4, 1/2, фінал. */
+const FINAL_ROUND = 4;
 const QUALIFYING_ROUND = /(\d-й раунд|Раунд плей-оф)$/;
 
 interface ClubGame extends GameRecord {
@@ -194,8 +215,9 @@ interface ClubGame extends GameRecord {
   order: number;
 }
 
-function clubGames(state: GameState): Map<number, ClubGame[]> {
+function clubGames(state: GameState): { years: Map<number, ClubGame[]>; bonuses: Map<number, Record<string, number>> } {
   const years = new Map<number, ClubGame[]>();
+  const bonuses = new Map<number, Record<string, number>>();
   const add = (year: number, game: ClubGame) => {
     const list = years.get(year);
     if (list) list.push(game);
@@ -204,15 +226,27 @@ function clubGames(state: GameState): Map<number, ClubGame[]> {
   const event = (id: string, year: number, games: readonly GameRecord[]) => {
     const weight = CLUB_IMPORTANCE[id];
     if (!weight) return;
+    /** Найдальша досягнута стадія: номер у CLUB_BONUS. */
+    const reached = new Map<string, number>();
+    const reach = (team: string, step: number) => reached.set(team, Math.max(step, reached.get(team) ?? 0));
     for (const g of games) {
       const phase = g.stage?.includes('Основний етап') ? 1 : QUALIFYING_ROUND.test(g.stage ?? '') ? 0 : 2;
       add(year, { ...g, importance: weight[phase], order: (phase + 1) * 100 + g.round });
+      if (!phase) continue;
+      for (const team of [g.homeId, g.awayId]) reach(team, phase === 1 ? 0 : g.round + 1);
+      if (phase === 2 && g.round === FINAL_ROUND) {
+        const home = g.homeGoals - g.awayGoals || (g.homePens ?? 0) - (g.awayPens ?? 0);
+        if (home) reach(home > 0 ? g.homeId : g.awayId, FINAL_ROUND + 2);
+      }
     }
+    const season = bonuses.get(year) ?? {};
+    bonuses.set(year, season);
+    for (const [team, step] of reached) season[team] = (season[team] ?? 0) + CLUB_BONUS[id].slice(0, step + 1).reduce((sum, v) => sum + v, 0);
   };
   for (const s of state.eventHistory) event(s.eventId, s.edition, s.games);
   for (const e of Object.values(state.events)) if (CLUB_IMPORTANCE[e.id]) event(e.id, e.edition, eventGames(eventDef(e.id), e));
   for (const { year, ...g } of uefaSuperGames(state)) add(year, { ...g, importance: SUPER_CUP_IMPORTANCE, order: 0 });
-  return years;
+  return { years, bonuses };
 }
 
 export interface ClubElo {
@@ -232,7 +266,7 @@ export function clubElo(state: GameState): ClubElo {
   if (cache && key.every((part, i) => part === cache!.key[i])) return cache.value;
   const points: Record<string, number> = {};
   const seasons = new Map<number, Record<string, number>>();
-  const games = clubGames(state);
+  const { years: games, bonuses } = clubGames(state);
   for (const year of [...games.keys()].sort((a, b) => a - b)) {
     const start = new Map<string, number>();
     for (const g of games.get(year)!.sort((a, b) => a.order - b.order)) {
@@ -243,6 +277,10 @@ export function clubElo(state: GameState): ClubElo {
       const [dh, da] = fifaDelta(home, away, g.importance, g);
       points[g.homeId] = Math.max(0, round2(home + dh));
       points[g.awayId] = Math.max(0, round2(away + da));
+    }
+    for (const [id, bonus] of Object.entries(bonuses.get(year) ?? {})) {
+      if (!start.has(id)) start.set(id, points[id] ?? 0);
+      points[id] = round2((points[id] ?? 0) + bonus);
     }
     seasons.set(year, Object.fromEntries([...start].map(([id, before]) => [id, round2(points[id] - before)])));
   }
@@ -297,7 +335,7 @@ export function fifaRanking(state: GameState): RankingRow[] {
 }
 
 /** Версія правил у знімку «до»: знімок за старими правилами з новими балами не порівнюється. */
-export const SNAPSHOT_RULES = 3;
+export const SNAPSHOT_RULES = 4;
 
 export function uefaRanking(state: GameState): RankingRow[] {
   const totals = uefaTotals(state);

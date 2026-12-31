@@ -21,6 +21,7 @@ import { EventScreen } from './features/event/EventScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
 import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
+import { breakdown } from './domain/breakdown';
 import { chances } from './domain/chances';
 import { SeasonReviewModal } from './features/review/SeasonReview';
 import { LeagueTable } from './features/league/LeagueTable';
@@ -252,6 +253,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
         teamId={teamId}
         games={games}
         totals={totals}
+        lines={isolated ? [] : breakdown(history, teamId)}
         derby={derbyTotals(history, teamId)}
         tableName={tableName}
         rows={table}

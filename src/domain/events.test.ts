@@ -160,7 +160,7 @@ describe('FIFA ranking', () => {
     const m = groups(s, 'ofc-cup', 'groups').matches[0];
     const type = (side: 'home' | 'away', goals: number | null): EventOp => ({ type: 'score', stage: 'groups', id: m.id, side, goals });
     s = act(s, 'ofc-cup', type('home', 1), type('away', 0), type('home', 3));
-    const [home] = fifaDelta(fifaPoints(initialState(), m.homeId), fifaPoints(initialState(), m.awayId), 35, score(3, 0));
+    const [home] = fifaDelta(fifaPoints(initialState(), m.homeId), fifaPoints(initialState(), m.awayId), 35 * 0.3, score(3, 0)); // вага Океанії
     expect(fifaPoints(s, m.homeId) - fifaPoints(initialState(), m.homeId)).toBeCloseTo(home, 2);
   });
 });

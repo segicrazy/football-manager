@@ -1,5 +1,6 @@
 import { LineChart } from './Charts';
 import { percent, type Chance } from '../domain/chances';
+import type { Line } from '../domain/breakdown';
 import { applyTheme, themeTeam } from '../theme';
 import { useState } from 'react';
 import type { SeasonStory } from '../state/timeline';
@@ -28,6 +29,8 @@ interface Props {
   games: Game[];
   /** Підсумок усіх матчів команди. */
   totals: TeamStats;
+  /** Той самий підсумок окремо по турнірах. */
+  lines: Line[];
   /** Підсумок лише принципових матчів; немає, якщо їх не було. */
   derby?: { played: number; won: number; drawn: number; lost: number; goalsFor: number; goalsAgainst: number };
   /** Назва турніру таблиці rows. */
@@ -158,7 +161,7 @@ export const recordGames = (teamId: string, records: GameRecord[], prefix: strin
       score: `${g.homeGoals} : ${g.awayGoals}${g.homePens !== null ? ` (пен. ${g.homePens}:${g.awayPens})` : ''}`,
     }));
 
-export function TeamModal({ positions, places, odds, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, story, onClose }: Props) {
+export function TeamModal({ lines, positions, places, odds, ratings, teamId, games, totals, derby, tableName, rows, recent, localForm, ranking, trophies, strength, onStrength, onFullStats, story, onClose }: Props) {
   const [view, setView] = useState<'stats' | 'games'>('stats');
   const [theme, setTheme] = useState(themeTeam);
   const team = getTeam(teamId);
@@ -320,6 +323,35 @@ export function TeamModal({ positions, places, odds, ratings, teamId, games, tot
         <div className="fade-in space-y-3">
           <h3 className="text-sm text-slate-400">Усі матчі</h3>
           {grid(overall)}
+          {lines.length > 0 && (
+            <>
+              <h3 className="text-sm text-slate-400">По турнірах</h3>
+              <table className="w-full table-fixed rounded-lg bg-slate-800 text-sm tabular-nums">
+                <thead className="text-xs text-slate-400">
+                  <tr className="h-8">
+                    <th className="pl-2 text-left font-medium">Турнір</th>
+                    <th className="w-8 font-medium">І</th>
+                    <th className="w-20 font-medium">В-Н-П</th>
+                    <th className="w-16 font-medium">М'ячі</th>
+                  </tr>
+                </thead>
+                <tbody className="text-center">
+                  {lines.map((l) => (
+                    <tr key={l.name} className="h-10 border-t border-slate-700">
+                      <td className="pl-2 text-left leading-tight">{l.name}</td>
+                      <td className="font-bold">{l.played}</td>
+                      <td>
+                        {l.won}-{l.drawn}-{l.lost}
+                      </td>
+                      <td>
+                        {l.goalsFor}-{l.goalsAgainst}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           {derby && (
             <>
               <h3 className="text-sm text-rose-300">⚔️ Дербі</h3>

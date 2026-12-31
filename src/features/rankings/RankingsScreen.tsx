@@ -7,7 +7,7 @@ import { COUNTRIES } from '../../data/countries';
 import { CONFEDERATIONS } from '../../data/nations';
 import { countryAllTime, countryTable, latestCountryYear } from '../../domain/countryRanking';
 import { championsSlots } from '../../domain/access';
-import { fifaRanking, uefaRanking, uefaSeasons, uefaYear } from '../../domain/ratings';
+import { CLUB_BONUS, fifaRanking, uefaRanking, uefaSeasons, uefaYear } from '../../domain/ratings';
 import type { GameState } from '../../domain/types';
 
 export type RankingView = 'fifa' | 'uefa' | 'countries';
@@ -153,13 +153,15 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
             <p>
               P = P₀ + I × (W − Wₑ), де Wₑ = 1 / (10^(−dr/600) + 1), dr — різниця балів збірних. Усі починають з нуля; нижче нуля бали не опускаються.
             </p>
-            <p>I: 25 — відбори; 35 — фінальні турніри до 1/8 включно; 40 — від чвертьфіналу.</p>
+            <p>I: 25 — відбори; 35 — фінальні турніри до 1/8 включно; 40 — від чвертьфіналу. Ліга націй: групи ліг A / B / C / D — 15 / 10 / 6 / 3, стики — 10, «Фінал 4» і 1/4 — 25.</p>
+            <p>Вага регіону: Європа й Південна Америка — 1; Африка та Північна Америка — 0,6–0,7; Азія — 0,5–0,6; Океанія — 0,3. Фінальна частина чемпіонату світу — повна вага для всіх.</p>
             <p>W: 1 — перемога, 0,5 — нічия, 0 — поразка; за серією пенальті — 0,75 переможцю і 0,5 тому, хто поступився. У плей-оф фінальних турнірів за поразку бали не знімаються.</p>
           </div>
         ) : (
           <div className="space-y-2 pt-2">
             <p>Та сама формула, що й у ФІФА: P = P₀ + I × (W − Wₑ). Враховується різниця балів у рейтингу, а не сила клубу. Усі починають з нуля, нижче нуля бали не опускаються, старі сезони не згорають.</p>
-            <p>I — кваліфікація / основний етап / плей-оф: ЛЧ 20 / 30 / 40, ЛЄ 15 / 22 / 30, ЛК 10 / 16 / 22; Суперкубок УЄФА — 30.</p>
+            <p>I — кваліфікація / основний етап / плей-оф: ЛЧ 6 / 30 / 40, ЛЄ 4 / 18 / 24, ЛК 2 / 9 / 12; Суперкубок УЄФА — 20.</p>
+            <p>Бонуси за стадії (основний етап, стики, 1/8, 1/4, 1/2, фінал, перемога): {Object.entries(CLUB_BONUS).map(([id, list]) => `${{ ucl: 'ЛЧ', uel: 'ЛЄ', uecl: 'ЛК' }[id]} ${list.join(' / ')}`).join('; ')}.</p>
             <p>Колонки праворуч — зміна балів за кожен із п'яти останніх сезонів.</p>
           </div>
         )}
