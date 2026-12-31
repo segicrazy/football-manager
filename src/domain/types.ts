@@ -223,6 +223,8 @@ export interface EventState {
   stages: Record<string, Stage>;
   /** Учасники фінального турніру, обрані без відбору. */
   field: string[] | null;
+  /** Ліга націй: склад ліг A–D; без нього — реальний розклад 2026/27. */
+  leagues?: string[][];
   entries: EuroEntries | null;
   rated: Record<string, RatedGame>;
 }
@@ -244,6 +246,9 @@ export interface FifaRating {
   /** Тур, результати якого входять в останній перерахунок. */
   mark: string;
 }
+
+/** Суперкубок УЄФА за сезонами; ключ — рік сезону, переможці якого грають. */
+export type SuperCups = Record<string, Tie>;
 
 export interface UefaRating {
   /** Бали завершених у застосунку єврокубків: рік → клуб → бали. */
@@ -293,4 +298,5 @@ export interface GameState {
   eventHistory: EventSummary[];
   fifa: FifaRating;
   uefa: UefaRating;
+  superCups?: SuperCups;
 }

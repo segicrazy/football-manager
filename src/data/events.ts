@@ -6,6 +6,7 @@ import { shuffle } from '../domain/random';
 import { generateSchedule } from '../domain/schedule';
 import type { Confederation, Cup, GroupsStage, Stage, Tiebreak, Zone, EventState } from '../domain/types';
 import { nationId, nations } from './nations';
+import { nationsLeague } from './nationsLeague';
 import uefa from './uefa.json';
 import { getTeam } from './index';
 
@@ -834,6 +835,7 @@ const PLAYOFF_ROUND = 'Раунд плей-оф';
 export const EVENTS: readonly EventDef[] = [
   worldCup,
   euro,
+  nationsLeague,
   copa,
   goldCup,
   afcon,

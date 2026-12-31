@@ -5,7 +5,7 @@ import { getTeam } from '../../data';
 import { Bars } from '../../components/Charts';
 import { COUNTRIES } from '../../data/countries';
 import { CONFEDERATIONS } from '../../data/nations';
-import { countryTable, latestCountryYear } from '../../domain/countryRanking';
+import { countryAllTime, countryTable, latestCountryYear } from '../../domain/countryRanking';
 import { championsSlots } from '../../domain/access';
 import { fifaRanking, uefaRanking, uefaSeasons, uefaYear } from '../../domain/ratings';
 import type { GameState } from '../../domain/types';
@@ -54,7 +54,7 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
       </div>
 
       {isCountries ? (
-        <CountryTable state={state} />
+        <Countries state={state} />
       ) : (
         <>
       <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]" aria-label={isFifa ? 'Конфедерація' : 'Країна'}>
@@ -129,11 +129,14 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
                         </span>
                       )}
                     </td>
-                    {seasons.map((s, i) => (
-                      <td key={i} className={`${cell} text-center text-slate-400`}>
-                        {s[r.teamId] ? number(s[r.teamId], 2) : '–'}
-                      </td>
-                    ))}
+                    {seasons.map((s, i) => {
+                      const d = s[r.teamId] ?? 0;
+                      return (
+                        <td key={i} className={`${cell} text-center ${d > 0 ? 'text-emerald-400' : d < 0 ? 'text-red-400' : 'text-slate-400'}`}>
+                          {d ? `${d > 0 ? '+' : ''}${number(d, 1)}` : '–'}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
@@ -155,16 +158,49 @@ export function RankingsScreen({ state, view, onView, onTeam }: Props) {
           </div>
         ) : (
           <div className="space-y-2 pt-2">
-            <p>Коефіцієнт — сума балів за п'ять сезонів, зароблених в єврокубках застосунку. Усі клуби починають з нуля.</p>
-            <p>Перемога — 2, нічия — 1 (від основного етапу; кваліфікація та стики 9–24 не рахуються).</p>
-            <p>
-              ЛЧ: 6 балів за участь і до 6 за місце, 1,5 за кожен раунд від 1/8. ЛЄ: до 6 за місце, 1 за раунд, щонайменше 3. ЛК: до 4 за місце, 0,5 за раунд, щонайменше 2,5; вибулі в кваліфікації ЛК — 1,5 / 2 / 2,5.
-            </p>
+            <p>Та сама формула, що й у ФІФА: P = P₀ + I × (W − Wₑ). Враховується різниця балів у рейтингу, а не сила клубу. Усі починають з нуля, нижче нуля бали не опускаються, старі сезони не згорають.</p>
+            <p>I — кваліфікація / основний етап / плей-оф: ЛЧ 20 / 30 / 40, ЛЄ 15 / 22 / 30, ЛК 10 / 16 / 22; Суперкубок УЄФА — 30.</p>
+            <p>Колонки праворуч — зміна балів за кожен із п'яти останніх сезонів.</p>
           </div>
         )}
       </details>
         </>
       )}
+    </div>
+  );
+}
+
+function Countries({ state }: { state: GameState }) {
+  const [allTime, setAllTime] = useState(false);
+  return (
+    <>
+      <div className="segmented grid-cols-2">
+        <button type="button" aria-pressed={!allTime} onClick={() => setAllTime(false)}>
+          5 сезонів
+        </button>
+        <button type="button" aria-pressed={allTime} onClick={() => setAllTime(true)}>
+          За весь час
+        </button>
+      </div>
+      {allTime ? <AllTimeTable state={state} /> : <CountryTable state={state} />}
+    </>
+  );
+}
+
+/** Усі зіграні в застосунку сезони разом; на місця в єврокубках не впливає. */
+function AllTimeTable({ state }: { state: GameState }) {
+  const rows = countryAllTime(state);
+  return (
+    <div className="card divide-y divide-slate-800 px-3">
+      {rows.length === 0 && <p className="py-6 text-center text-slate-400">Ще не зіграно жодного матчу єврокубків.</p>}
+      {rows.map((r) => (
+        <div key={r.id} className="flex min-h-11 items-center gap-3 text-sm">
+          <b className="w-6 text-center text-slate-300 tabular-nums">{r.rank}</b>
+          <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
+          <span className="text-xs text-slate-400">сезонів: {r.seasons}</span>
+          <b className="w-16 text-right tabular-nums">{number(r.total, 3)}</b>
+        </div>
+      ))}
     </div>
   );
 }

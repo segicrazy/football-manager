@@ -66,7 +66,8 @@ describe('national tournaments', () => {
     'ofc-cup': [8, 2],
   };
 
-  for (const id of NATIONAL) {
+  // Ліга націй має власні етапи — див. nations.test.ts.
+  for (const id of NATIONAL.filter((x) => x !== 'nations')) {
     it(`${id}: qualifying and finals play through to a winner, repeatedly`, () => {
       for (let i = 0; i < 6; i++) {
         const qualified = act(initialState(), id, { type: 'autoQualifying' });
@@ -233,8 +234,9 @@ describe('European cups', () => {
     const next = act(done, 'uecl', { type: 'newEdition' });
     expect(uefaRanking(done).some((r) => r.move !== 0)).toBe(true);
     const team = eventWinner(eventDef('uecl'), eventOf(done, 'uecl'))!;
-    const earned = euroPoints(eventOf(done, 'uecl'))[team];
-    expect(uefaTotals(next)[team]).toBe(earned);
+    // Ело перераховується з матчів, тому архівний сезон дає ті самі бали, що й поточний.
+    expect(uefaTotals(done)[team]).toBeGreaterThan(0);
+    expect(uefaTotals(next)[team]).toBe(uefaTotals(done)[team]);
   });
 
   it('seeds by coefficient, then by strength', () => {

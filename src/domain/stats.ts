@@ -3,6 +3,7 @@ import { getLeague } from '../data';
 import { countryOf } from '../data/countries';
 import { eventDef } from '../data/events';
 import { eventGames } from './event';
+import { uefaSuperGames } from './uefaSuper';
 import { isDerby } from './review';
 import { leagueRounds } from './split';
 import { cupGames, seasonGames, seasonLeague } from './season';
@@ -79,6 +80,7 @@ export function allGames(state: GameState): GameEntry[] {
     ...included(state).flatMap((t) => stamp(customGames(t), t.id, t.startYear)),
     ...state.eventHistory.flatMap((s) => stamp(s.games, s.eventId, s.edition)),
     ...Object.values(state.events).flatMap((e) => stamp(eventGames(eventDef(e.id), e), e.id, e.edition)),
+    ...uefaSuperGames(state).map(({ year, ...g }) => ({ ...g, tournamentId: 'usc', startYear: year })),
   ];
 }
 

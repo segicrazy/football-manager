@@ -77,3 +77,18 @@ export function uefaSnapshot(state: GameState) {
     rules: SNAPSHOT_RULES,
   };
 }
+
+/** Сума сезонних коефіцієнтів за всі зіграні в застосунку сезони. */
+export function countryAllTime(state: GameState): { id: string; name: string; rank: number; total: number; seasons: number }[] {
+  const years = Array.from({ length: latestCountryYear(state) - LAST_REAL_YEAR }, (_, i) => LAST_REAL_YEAR + 1 + i);
+  const earned = years.map((y) => seasonValues(state, y)).filter((v) => Object.keys(v).length);
+  return ASSOCIATIONS.map(({ id, name }) => ({
+    id,
+    name,
+    total: Math.round(earned.reduce((sum, v) => sum + (v[id] ?? 0), 0) * 1000) / 1000,
+    seasons: earned.filter((v) => v[id]).length,
+  }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => b.total - a.total)
+    .map((r, i) => ({ ...r, rank: i + 1 }));
+}

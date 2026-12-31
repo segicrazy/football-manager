@@ -33,6 +33,8 @@ export interface StageDef {
   neutral?: boolean;
   /** Коефіцієнт важливості I для рейтингу ФІФА; ties — кількість пар у раунді (0 — група). */
   importance?: (ties: number) => number;
+  /** Плей-оф фінального розділу, де за поразку бали ФІФА все ж знімаються (Ліга націй). */
+  lossCounts?: boolean;
   /** Матч за третє місце: з'являється сам, щойно відомі переможені в півфіналах цього етапу. */
   thirdPlaceOf?: string;
 }
@@ -285,4 +287,4 @@ export const eventRunnerUp = (def: EventDef, event: EventState): string | null =
 
 /** Розіграш клубного турніру — це сезон (2026/27), збірних — рік фіналу. */
 export const editionLabel = (def: EventDef, edition: number) =>
-  def.kind === 'euro' ? `${edition}/${String((edition + 1) % 100).padStart(2, '0')}` : String(edition);
+  def.kind === 'euro' || def.id === 'nations' ? `${edition}/${String((edition + 1) % 100).padStart(2, '0')}` : String(edition);

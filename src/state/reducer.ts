@@ -1,4 +1,5 @@
 import { uefaSnapshot } from '../domain/countryRanking';
+import { uefaSuperTie } from '../domain/uefaSuper';
 import { clubs, DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
 import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
@@ -60,6 +61,10 @@ export type Action =
   | { type: 'superClear' }
   | { type: 'superAutoScore' }
   | { type: 'superAutoPens' }
+  | { type: 'uefaSuperScore'; year: number; field: cups.ScoreField; value: number | null }
+  | { type: 'uefaSuperAuto'; year: number }
+  | { type: 'uefaSuperPens'; year: number }
+  | { type: 'uefaSuperClear'; year: number }
   | { type: 'setStrength'; teamId: string; value: number | null }
   /** Фіксує вильоти й підвищення та складає стики. */
   | { type: 'endSeason' }
@@ -562,6 +567,22 @@ function rewindLeague(state: GameState, leagueId: string, year: number): GameSta
   return { ...state, seasons, history, moves, drift, career };
 }
 
+function playUefaSuper(state: GameState, action: Extract<Action, { year: number; type: `uefaSuper${string}` }>): GameState {
+  const tie = uefaSuperTie(state, action.year);
+  if (!tie?.homeId || !tie.awayId) return state;
+  const save = (next: Tie): GameState => ({ ...state, superCups: { ...state.superCups, [action.year]: next }, uefa: { ...state.uefa } });
+  if (action.type === 'uefaSuperClear') return save(cups.emptyTie(tie.homeId, tie.awayId));
+  if (action.type === 'uefaSuperScore') return save({ ...tie, [action.field]: action.value, ...(action.field.endsWith('Goals') && { homePens: null, awayPens: null }) });
+  if (action.type === 'uefaSuperPens') {
+    if (tie.homeGoals === null || tie.homeGoals !== tie.awayGoals) return state;
+    const [homePens, awayPens] = generatePenalties();
+    return save({ ...tie, homePens, awayPens });
+  }
+  const [homeGoals, awayGoals] = generateScore(strengthOf(state, tie.homeId), strengthOf(state, tie.awayId), Math.random, true);
+  const [homePens, awayPens] = homeGoals === awayGoals ? generatePenalties() : [null, null];
+  return save({ ...tie, homeGoals, awayGoals, homePens, awayPens });
+}
+
 /** Одна кнопка грає кілька турнірів — стрілочки показують зміну від стану перед усією дією. */
 function asOneUpdate(before: GameState, after: GameState): GameState {
   let next = after;
@@ -572,6 +593,12 @@ function asOneUpdate(before: GameState, after: GameState): GameState {
 
 export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
+    case 'uefaSuperScore':
+    case 'uefaSuperAuto':
+    case 'uefaSuperPens':
+    case 'uefaSuperClear':
+      return asOneUpdate(state, playUefaSuper(state, action));
+
     case 'toggleFavorite': {
       const { countryId } = action;
       const favorites = state.favorites.includes(countryId) ? state.favorites.filter((id) => id !== countryId) : [...state.favorites, countryId];

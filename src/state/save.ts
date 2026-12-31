@@ -269,6 +269,7 @@ function isEvent(v: unknown, id: string): v is EventState {
     Number.isInteger(v.edition) &&
     Object.entries(v.stages).every(([stage, data]) => known.has(stage) && isStage(data)) &&
     (v.field === null || isTeamList(v.field)) &&
+    (v.leagues === undefined || (Array.isArray(v.leagues) && v.leagues.length === 4 && v.leagues.every(isTeamList))) &&
     (eventDef(id).kind === 'euro'
       ? isObject(entries) && isTeamList(entries.main) && isTeamList(entries.qualifying) && typeof entries.withQualifying === 'boolean' && (entries.champions === undefined || isTeamList(entries.champions))
       : entries === null) &&
@@ -442,6 +443,7 @@ export function deserialize(text: string): GameState {
     !Array.isArray(state.eventHistory) ||
     !state.eventHistory.every(isEventSummary) ||
     !hasRatings(state) ||
+    !(state.superCups === undefined || (isObject(state.superCups) && Object.values(state.superCups).every(isTie))) ||
     !isObject(state.strengths) ||
     !isObject(state.calendar) ||
     !Number.isInteger(state.calendar.year) ||

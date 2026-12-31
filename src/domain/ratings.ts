@@ -1,10 +1,11 @@
-// Рейтинг ФІФА (формула Ело, чинна з 2018 року) та клубний коефіцієнт УЄФА (система 2024–2027).
+// Рейтинг ФІФА й клубний рейтинг УЄФА (обидва — формула Ело) та бали УЄФА для коефіцієнтів країн.
 import { LAST_REAL_YEAR } from '../data/coefficients';
 import { clubs, nations } from '../data';
 import { EVENTS, eventDef } from '../data/events';
 import { winnerOf } from './cup';
-import { isGroupsDone, stageGames, stageTables, type StageDef } from './event';
-import type { EventState, GameState, RatedGame } from './types';
+import { eventGames, isGroupsDone, stageGames, stageTables, type StageDef } from './event';
+import { uefaSuperGames } from './uefaSuper';
+import type { EventState, GameRecord, GameState, RatedGame } from './types';
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -64,7 +65,7 @@ function countedGames(event: EventState): CountedGame[] {
       key: `${def.id}:${g.key}`,
       sign: `${g.homeGoals}-${g.awayGoals}-${g.homePens ?? ''}-${g.awayPens ?? ''}`,
       importance: def.importance!(g.ties),
-      noLoss: def.section === 'finals' && stage.kind === 'cup',
+      noLoss: def.section === 'finals' && stage.kind === 'cup' && !def.lossCounts,
     }));
   });
 }
@@ -179,29 +180,85 @@ const EURO_IDS = EVENTS.filter((e) => e.kind === 'euro').map((e) => e.id);
 export const uefaYear = (state: GameState): number =>
   Math.max(LAST_REAL_YEAR + 1, ...EURO_IDS.flatMap((id) => (state.events[id] ? [state.events[id].edition] : [])));
 
-/** Бали клубу за сезон — лише зароблені в застосунку. */
-export function uefaSeasons(state: GameState): Record<string, number>[] {
-  const last = uefaYear(state);
-  return Array.from({ length: 5 }, (_, i) => {
-    const year = last - 4 + i;
-    const sum: Record<string, number> = { ...state.uefa.seasons[year] };
-    for (const eventId of EURO_IDS) {
-      const event = state.events[eventId];
-      if (event?.edition !== year) continue;
-      for (const [id, value] of Object.entries(euroPoints(event))) sum[id] = (sum[id] ?? 0) + value;
-    }
-    return sum;
-  });
+/**
+ * Важливість матчу клубного рейтингу: [кваліфікація, основний етап, плей-оф].
+ * Ліга чемпіонів важить найбільше, щоб рейтинг не було вигідно набирати в Лізі конференцій.
+ */
+const CLUB_IMPORTANCE: Record<string, [number, number, number]> = { ucl: [20, 30, 40], uel: [15, 22, 30], uecl: [10, 16, 22] };
+const SUPER_CUP_IMPORTANCE = 30;
+const QUALIFYING_ROUND = /(\d-й раунд|Раунд плей-оф)$/;
+
+interface ClubGame extends GameRecord {
+  importance: number;
+  /** Порядок у сезоні: Суперкубок, кваліфікація, основний етап, плей-оф. */
+  order: number;
 }
 
-/** Коефіцієнт — сума за п'ять останніх сезонів. */
-export function uefaTotals(state: GameState): Record<string, number> {
-  const totals: Record<string, number> = {};
-  for (const season of uefaSeasons(state)) {
-    for (const [id, value] of Object.entries(season)) totals[id] = (totals[id] ?? 0) + value;
-  }
-  return totals;
+function clubGames(state: GameState): Map<number, ClubGame[]> {
+  const years = new Map<number, ClubGame[]>();
+  const add = (year: number, game: ClubGame) => {
+    const list = years.get(year);
+    if (list) list.push(game);
+    else years.set(year, [game]);
+  };
+  const event = (id: string, year: number, games: readonly GameRecord[]) => {
+    const weight = CLUB_IMPORTANCE[id];
+    if (!weight) return;
+    for (const g of games) {
+      const phase = g.stage?.includes('Основний етап') ? 1 : QUALIFYING_ROUND.test(g.stage ?? '') ? 0 : 2;
+      add(year, { ...g, importance: weight[phase], order: (phase + 1) * 100 + g.round });
+    }
+  };
+  for (const s of state.eventHistory) event(s.eventId, s.edition, s.games);
+  for (const e of Object.values(state.events)) if (CLUB_IMPORTANCE[e.id]) event(e.id, e.edition, eventGames(eventDef(e.id), e));
+  for (const { year, ...g } of uefaSuperGames(state)) add(year, { ...g, importance: SUPER_CUP_IMPORTANCE, order: 0 });
+  return years;
 }
+
+export interface ClubElo {
+  points: Record<string, number>;
+  /** Зміна балів за кожен сезон. */
+  seasons: Map<number, Record<string, number>>;
+}
+
+let cache: { key: unknown[]; value: ClubElo } | null = null;
+
+/**
+ * Клубний рейтинг УЄФА — та сама формула Ело, що й у ФІФА: бали залежать від різниці балів рейтингу,
+ * а не сили клубу. Перераховується з усіх зіграних матчів, тому виправлення рахунку враховується саме.
+ */
+export function clubElo(state: GameState): ClubElo {
+  const key = [state.events, state.eventHistory, state.superCups];
+  if (cache && key.every((part, i) => part === cache!.key[i])) return cache.value;
+  const points: Record<string, number> = {};
+  const seasons = new Map<number, Record<string, number>>();
+  const games = clubGames(state);
+  for (const year of [...games.keys()].sort((a, b) => a - b)) {
+    const start = new Map<string, number>();
+    for (const g of games.get(year)!.sort((a, b) => a.order - b.order)) {
+      const home = points[g.homeId] ?? 0;
+      const away = points[g.awayId] ?? 0;
+      if (!start.has(g.homeId)) start.set(g.homeId, home);
+      if (!start.has(g.awayId)) start.set(g.awayId, away);
+      const [dh, da] = fifaDelta(home, away, g.importance, g);
+      points[g.homeId] = Math.max(0, round2(home + dh));
+      points[g.awayId] = Math.max(0, round2(away + da));
+    }
+    seasons.set(year, Object.fromEntries([...start].map(([id, before]) => [id, round2(points[id] - before)])));
+  }
+  const value = { points, seasons };
+  cache = { key, value };
+  return value;
+}
+
+/** Зміни рейтингу за п'ять останніх сезонів — колонки таблиці. */
+export function uefaSeasons(state: GameState): Record<string, number>[] {
+  const last = uefaYear(state);
+  const { seasons } = clubElo(state);
+  return Array.from({ length: 5 }, (_, i) => seasons.get(last - 4 + i) ?? {});
+}
+
+export const uefaTotals = (state: GameState): Record<string, number> => clubElo(state).points;
 
 export interface RankingRow {
   teamId: string;
@@ -240,7 +297,7 @@ export function fifaRanking(state: GameState): RankingRow[] {
 }
 
 /** Версія правил у знімку «до»: знімок за старими правилами з новими балами не порівнюється. */
-export const SNAPSHOT_RULES = 2;
+export const SNAPSHOT_RULES = 3;
 
 export function uefaRanking(state: GameState): RankingRow[] {
   const totals = uefaTotals(state);

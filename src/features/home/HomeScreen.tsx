@@ -6,6 +6,7 @@ import { countryDone, reviewYear } from '../../domain/review';
 import type { Action } from '../../state/reducer';
 import { COUNTRIES } from '../../data/countries';
 import { EVENTS } from '../../data/events';
+import { UefaSuperCup } from './UefaSuperCup';
 import { getLeague } from '../../data';
 import { editionLabel, eventWinner, type EventDef } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
@@ -176,6 +177,8 @@ export function HomeScreen({ state, selection, onSelect, onLeague, onCup, onEven
               );
             })}
           </section>
+
+          <UefaSuperCup state={state} dispatch={dispatch} />
 
           <section className="card space-y-2 p-2" aria-label="Швидкі дії">
             <div className="grid grid-cols-3 gap-2">

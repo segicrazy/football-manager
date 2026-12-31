@@ -69,7 +69,9 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, euroView, o
   const sizes = event.entries && entrySizes(def, event.entries);
   const ready = !sizes || (event.entries!.main.length === sizes.main && event.entries!.qualifying.length === sizes.qualifying);
   const next = stages.find((s) => !isStageDone(event.stages[s.id]) && !s.thirdPlaceOf) ?? stages.find((s) => s.id === def.finalStage)!;
-  const currentId = selected ?? (isEuro && !started ? ENTRIES : next.id === 'third' ? FINAL : next.id);
+  /** Окрема вкладка «Фінал» є лише там, де фінал — останній раунд сітки 'ko'. */
+  const finalTab = def.finalStage === 'ko' ? FINAL : def.finalStage;
+  const currentId = selected ?? (isEuro && !started ? ENTRIES : next.id === 'third' ? finalTab : next.id);
   const current = stages.find((s) => s.id === (currentId === FINAL ? def.finalStage : currentId));
   // Дія всередині етапу лишає на ньому, навіть якщо введено останній рахунок.
   const run = (op: EventOp) => {
@@ -133,12 +135,12 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, euroView, o
     setSelected(view);
   };
   const draw = (stageId: string) => {
-    act({ type: 'draw', stage: stageId }, stageId === 'third' ? FINAL : stageId);
+    act({ type: 'draw', stage: stageId }, stageId === 'third' ? finalTab : stageId);
     setCeremony(stageId);
   };
   // Головна дія стосується відкритого етапу, а якщо його зіграно — наступного.
   const target = current && !isStageDone(event.stages[current.id]) ? current : next;
-  const view = target.id === 'third' || (currentId === FINAL && target.id === def.finalStage) ? FINAL : target.id;
+  const view = target.id === 'third' ? finalTab : currentId === FINAL && target.id === def.finalStage ? FINAL : target.id;
   const source = waitingFor(state, eventId, target.id);
   const blocker = target.needs.map((id) => stages.find((s) => s.id === id)).find((s) => s && !isStageDone(event.stages[s.id]));
   // Коли головна кнопка веде на інший етап, називаємо його, щоб не було сюрпризів.
@@ -216,7 +218,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, euroView, o
   const extra = [
     !qualified && !winner && ready && { icon: '⚡', label: 'Увесь відбір', run: () => act({ type: 'autoQualifying' }) },
     !isEuro && !event.field && !qualified && { icon: '🏅', label: 'За рейтингом', run: fill },
-    !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => act({ type: 'autoAll' }, currentId === ENTRIES ? FINAL : currentId) },
+    !winner && !allDone && ready && { icon: '⏩', label: 'Увесь турнір', run: () => act({ type: 'autoAll' }, currentId === ENTRIES ? finalTab : currentId) },
     current && event.stages[current.id] && !current.thirdPlaceOf && { icon: '↩', label: 'Скинути етап', run: () => reset(current) },
     (started || event.field) && { icon: '↻', label: 'Заново', run: () => ask('Почати турнір заново? Жереб і результати буде стерто.', () => jump({ type: 'reset' })) },
     noQualifying && !winner && { icon: '🧩', label: 'Грати з кваліфікацією 1Q–PO', run: addQualifying },
@@ -306,7 +308,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, euroView, o
       {current ? (
         <div key={currentId} className="fade-in space-y-3">
           {stageView(current, currentId === FINAL)}
-          {currentId === FINAL && stages.filter((s) => s.thirdPlaceOf && event.stages[s.id]).map((s) => (
+          {currentId === finalTab && stages.filter((s) => s.thirdPlaceOf && event.stages[s.id]).map((s) => (
             <div key={s.id} className="space-y-2">
               <h2 className="text-center text-sm font-bold text-slate-300">{s.name}</h2>
               {stageView(s)}

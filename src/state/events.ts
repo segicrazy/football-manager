@@ -17,6 +17,7 @@ import {
   syncThirdPlace,
   type DrawContext,
   type EventDef, dependentStages } from '../domain/event';
+import { NATIONS_LEAGUE, nextLeagues } from '../data/nationsLeague';
 import { allocate, type CupId } from '../domain/access';
 import { addEvent } from '../domain/countryRanking';
 import { winnerOf, emptyTie } from '../domain/cup';
@@ -329,7 +330,7 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
 
     case 'reset':
       {
-        const fresh = createEvent(def, current.edition);
+        const fresh = { ...createEvent(def, current.edition), ...(current.leagues && { leagues: current.leagues }) };
         // Реальний жереб першого сезону не повертається, якщо обрано кваліфікацію.
         const stages = current.entries?.withQualifying ? {} : fresh.stages;
         return commit(dropDependants(state, id, Object.keys(current.stages)), { ...fresh, stages, entries: current.entries, rated: current.rated });
@@ -344,8 +345,14 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
     }
 
     case 'newEdition': {
+      // Недограні матчі Ліги націй (переходи) дограються самі: від них залежить склад ліг.
+      if (id === NATIONS_LEAGUE && eventWinner(def, current) && def.stages.some((s) => !s.thirdPlaceOf && !isStageDone(current.stages[s.id]))) {
+        const finished = reduceEvent(state, { type: 'event', id, op: { type: 'autoAll' } }, randomScore);
+        return reduceEvent(finished, { type: 'event', id, op }, randomScore);
+      }
       const games = eventGames(def, current);
       const next = createEvent(def, current.edition + def.cycle);
+      if (id === NATIONS_LEAGUE) next.leagues = nextLeagues(current);
       if (next.entries) next.entries = { ...emptyEntries(), withQualifying: current.entries!.withQualifying };
       const summary = {
         eventId: id,
