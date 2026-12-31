@@ -7,7 +7,8 @@ import { TeamCrest } from '../../components/TeamCrest';
 import { clubs, getTeam } from '../../data';
 import { countryById } from '../../data/countries';
 import { WEEKS } from '../../domain/calendar';
-import { objectiveText } from '../../domain/career';
+import { objectiveText, reputationOf, reputationTitle } from '../../domain/career';
+import { NationPanel } from './NationPanel';
 import { isLeagueComplete, seasonLabel, seasonLeague, seasonTable } from '../../domain/season';
 import { teamForm } from '../../domain/standings';
 import { cupStatus } from '../../domain/status';
@@ -20,6 +21,7 @@ interface Props {
   ask: Ask;
   onTeam: (teamId: string) => void;
   onLeague: (leagueId: string) => void;
+  onEvent: (eventId: string) => void;
 }
 
 function ClubRow({ id, note, onClick }: { id: string; note: string; onClick: () => void }) {
@@ -51,7 +53,7 @@ function Picker({ onPick }: { onPick: (teamId: string) => void }) {
   );
 }
 
-export function CareerScreen({ state, dispatch, ask, onTeam, onLeague }: Props) {
+export function CareerScreen({ state, dispatch, ask, onTeam, onLeague, onEvent }: Props) {
   const [busy, setBusy] = useState(false);
   const { career } = state;
   const pick = (teamId: string) => dispatch({ type: 'startCareer', teamId });
@@ -112,6 +114,12 @@ export function CareerScreen({ state, dispatch, ask, onTeam, onLeague }: Props) 
           </span>
           <span className="font-bold tabular-nums">{career.confidence}%</span>
         </div>
+        <p className="flex justify-between text-xs">
+          <span className="text-slate-400">Репутація тренера</span>
+          <span className="font-bold">
+            {reputationTitle(reputationOf(career))} · {reputationOf(career)}
+          </span>
+        </p>
       </section>
 
       {career.fired ? (
@@ -201,6 +209,8 @@ export function CareerScreen({ state, dispatch, ask, onTeam, onLeague }: Props) 
           ))}
         </section>
       )}
+
+      <NationPanel state={state} dispatch={dispatch} ask={ask} onTeam={onTeam} onEvent={onEvent} />
 
       {career.seasons.length > 0 && (
         <section className="card p-2" aria-label="Мої сезони">

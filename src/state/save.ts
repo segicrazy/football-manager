@@ -230,6 +230,8 @@ const isCareer = (v: unknown) =>
   [v.year, v.target, v.confidence].every(Number.isInteger) &&
   typeof v.fired === 'boolean' &&
   isTeamList(v.offers) &&
+  (v.reputation === undefined || Number.isInteger(v.reputation)) &&
+  (v.nationId === undefined || isTeam(v.nationId)) &&
   Array.isArray(v.seasons) &&
   v.seasons.every((s) => isObject(s) && isTeam(s.teamId) && [s.year, s.place, s.size, s.target].every(Number.isInteger));
 

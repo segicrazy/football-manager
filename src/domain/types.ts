@@ -272,6 +272,10 @@ export interface Career {
   confidence: number;
   fired: boolean;
   offers: string[];
+  /** Репутація тренера 0–100; у старих сейвах рахується з клубу. */
+  reputation?: number;
+  /** Збірна, яку тренують паралельно з клубом. */
+  nationId?: string;
   seasons: { year: number; teamId: string; place: number; size: number; target: number; champion: boolean }[];
 }
 

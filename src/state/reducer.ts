@@ -1,5 +1,6 @@
 import { uefaSnapshot } from '../domain/countryRanking';
 import { uefaSuperTie } from '../domain/uefaSuper';
+import { honours } from '../domain/honours';
 import { clubs, DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
 import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
@@ -8,7 +9,7 @@ import { createCustom, restartCustom, type CustomDraft } from '../domain/custom'
 import { newId } from '../domain/random';
 import { drawRound, generateSchedule, roundCount } from '../domain/schedule';
 import { cupWeek, EURO_KNOCKOUT, EURO_MATCHDAYS, EURO_QUALIFYING, leagueWeek, WEEKS } from '../domain/calendar';
-import { judge, objectiveFor, START_CONFIDENCE } from '../domain/career';
+import { judge, objectiveFor, START_CONFIDENCE, reputationOf, startReputation } from '../domain/career';
 import { EVENTS } from '../data/events';
 import { eventOf, type EventOp } from './events';
 import { developSquad, formEdges } from '../domain/form';
@@ -66,6 +67,8 @@ export type Action =
   | { type: 'uefaSuperPens'; year: number }
   | { type: 'uefaSuperClear'; year: number }
   /** Переможець нагороди року, обраний з п'ятірки. */
+  /** Очолити збірну паралельно з клубом; null — залишити її. */
+  | { type: 'coachNation'; teamId: string | null }
   | { type: 'award'; kind: 'clubs' | 'nations'; year: number; teamId: string }
   | { type: 'setStrength'; teamId: string; value: number | null }
   /** Фіксує вильоти й підвищення та складає стики. */
@@ -520,7 +523,11 @@ function finishCareerSeason(state: GameState): GameState {
   const rolled = current ? rollCountry(state, leagueId) : state;
   const place = table.findIndex((r) => r.teamId === career.teamId) + 1;
   // Клуб, якого немає у вищій лізі, не виконав ціль.
-  const judged = judge(career, place || table.length + 1, table.length, place === 1);
+  // Кубки клубу та турніри збірної за цей сезон теж піднімають репутацію.
+  const trophies = honours(state).filter(
+    (h) => h.kind !== 'league' && ((h.teamId === career.teamId && h.year === career.year) || (h.teamId === career.nationId && h.year === career.year + 1)),
+  ).length;
+  const judged = judge(career, place || table.length + 1, table.length, place === 1, Math.random, trophies);
   const after = { ...rolled, activeLeagueId: state.activeLeagueId, activeCustomId: state.activeCustomId };
   return { ...after, career: { ...judged, year: career.year + 1, target: careerTarget(after, career.teamId) } };
 }
@@ -648,12 +655,17 @@ export function reducer(state: GameState, action: Action): GameState {
           fired: false,
           offers: [],
           seasons: old?.seasons ?? [],
+          reputation: old ? reputationOf(old) : startReputation(action.teamId),
+          ...(old?.nationId && { nationId: old.nationId }),
         },
       };
     }
 
     case 'finishCareerSeason':
       return state.career ? finishCareerSeason(state) : state;
+
+    case 'coachNation':
+      return state.career ? { ...state, career: { ...state.career, nationId: action.teamId ?? undefined } } : state;
 
     case 'quitCareer':
       return { ...state, career: null };

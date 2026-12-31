@@ -532,6 +532,10 @@ export default function App({ loaded }: { loaded: Loaded }) {
         )}
         {tab === 'career' && (
           <CareerScreen
+            onEvent={(id) => {
+              setEventId(id);
+              go('event');
+            }}
             state={state}
             dispatch={dispatch}
             ask={ask}

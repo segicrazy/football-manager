@@ -1,3 +1,4 @@
+import { judge, nationInvitations } from './career';
 import { describe, expect, it } from 'vitest';
 import { calendarWeek, initialState, reducer, type Action } from '../state/reducer';
 import { eventOf } from '../state/events';
@@ -8,6 +9,23 @@ import { WEEKS } from './calendar';
 import type { GameState } from './types';
 
 const run = (state: GameState, ...actions: Action[]) => actions.reduce(reducer, state);
+
+describe('manager reputation', () => {
+  it('росте після успіху, відкриває сильніші клуби та збірні', () => {
+    let state = reducer(initialState(), { type: 'startCareer', teamId: 'shakhtar' });
+    const before = state.career!.reputation!;
+    expect(nationInvitations(5, 2026)).toEqual([]);
+    expect(nationInvitations(50, 2026).length).toBeGreaterThan(1);
+    const judged = judge({ ...state.career!, target: 3 }, 1, 16, true);
+    expect(judged.reputation).toBeGreaterThan(before);
+    const nationId = nationInvitations(50, 2026)[0];
+    state = reducer(state, { type: 'coachNation', teamId: nationId });
+    expect(deserialize(serialize(state)).career?.nationId).toBe(nationId);
+    // Перехід в інший клуб зберігає репутацію та збірну.
+    state = reducer(state, { type: 'startCareer', teamId: 'dynamo' });
+    expect(state.career).toMatchObject({ nationId, reputation: before });
+  });
+});
 
 describe('season calendar and career', () => {
   it('plays a whole season week by week and judges the manager', () => {
