@@ -16,14 +16,16 @@ interface Props {
   run: (op: EventOp) => void;
   onTeam: (teamId: string) => void;
   ask: Ask;
-  initial?: 'matches' | 'tables';
+  /** Задано ззовні (єврокубки: нижня панель) — власного перемикача тоді немає. */
+  view?: 'matches' | 'tables';
 }
 
 const groupName = (i: number) => `Група ${'ABCDEFGHIJKL'[i]}`;
 
 /** Груповий етап або загальна таблиця: тури, матчі, таблиці. */
-export function GroupsView({ def, stage, locked, run, onTeam, ask, initial = 'matches' }: Props) {
-  const [view, setView] = useState<'matches' | 'tables'>(initial);
+export function GroupsView({ def, stage, locked, run, onTeam, ask, view: fixed }: Props) {
+  const [own, setView] = useState<'matches' | 'tables'>('matches');
+  const view = fixed ?? own;
   const [group, setGroup] = useState(-1);
   const many = stage.groups.length > 1;
   const rounds = stageRounds(stage);
@@ -39,19 +41,19 @@ export function GroupsView({ def, stage, locked, run, onTeam, ask, initial = 'ma
   return (
     <div className="space-y-2">
       {!locked && (
-        <button type="button" className="btn w-full" disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
+        <button type="button" className={`btn w-full ${fixed === 'tables' ? 'max-lg:hidden' : ''}`} disabled={!unscored.length} onClick={() => run({ type: 'autoScore', stage: def.id, ids: unscored.map((m) => m.id) })}>
           🎲 Авто-тур
         </button>
       )}
 
-      <div className="segmented grid-cols-2 lg:hidden">
+      {!fixed && <div className="segmented grid-cols-2 lg:hidden">
         <button type="button" aria-pressed={view === 'matches'} onClick={() => setView('matches')}>
           Матчі
         </button>
         <button type="button" aria-pressed={view === 'tables'} onClick={() => setView('tables')}>
           {many ? 'Таблиці' : 'Таблиця'}
         </button>
-      </div>
+      </div>}
 
       {many && (
         <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Група">

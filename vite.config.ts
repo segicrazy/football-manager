@@ -13,8 +13,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/icon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: 'Футбольний менеджер',
-        short_name: 'Фут-менеджер',
+        name: 'Football Manager',
+        short_name: 'Football Manager',
         description: 'Ліги, турніри, рейтинги — офлайн.',
         lang: 'uk',
         start_url: './',

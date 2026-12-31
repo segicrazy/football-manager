@@ -1,3 +1,4 @@
+import { uefaSnapshot } from '../domain/countryRanking';
 import { clubs, DEFAULT_LEAGUE_ID, getLeague, getTeam, nameOf, registerCustomTeams } from '../data';
 import { COUNTRIES, countryOf, createSuperFour, superFour } from '../data/countries';
 import { autoAll, autoPensTie, autoRound, autoScoreTie, type RandomScore } from '../domain/autoplay';
@@ -561,6 +562,14 @@ function rewindLeague(state: GameState, leagueId: string, year: number): GameSta
   return { ...state, seasons, history, moves, drift, career };
 }
 
+/** Одна кнопка грає кілька турнірів — стрілочки показують зміну від стану перед усією дією. */
+function asOneUpdate(before: GameState, after: GameState): GameState {
+  let next = after;
+  if (after.uefa !== before.uefa) next = { ...next, uefa: { ...after.uefa, ...uefaSnapshot(before) } };
+  if (after.fifa !== before.fifa) next = { ...next, fifa: { ...after.fifa, before: before.fifa.points } };
+  return next;
+}
+
 export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'toggleFavorite': {
@@ -587,7 +596,7 @@ export function reducer(state: GameState, action: Action): GameState {
       return { ...state, history: state.history.filter((s) => !(s.leagueId === action.leagueId && s.startYear === action.year)) };
 
     case 'advanceWeek':
-      return advanceWeek(state, !!action.toEnd);
+      return asOneUpdate(state, advanceWeek(state, !!action.toEnd));
 
     case 'startCareer': {
       const old = state.career;

@@ -31,8 +31,10 @@ interface Props {
   dispatch: Dispatch<Action>;
   onTeam: (teamId: string) => void;
   ask: Ask;
-  /** Ненульове й нове значення — показати загальну таблицю основного етапу. */
-  openTable?: number;
+  /** Єврокубки: що просить нижня панель — матчі поточного етапу чи загальну таблицю. */
+  euroView: { table: boolean; n: number };
+  /** Користувач сам обрав етап — панель знову показує «Матчі». */
+  onMatches: () => void;
 }
 
 const ENTRIES = 'entries';
@@ -40,7 +42,7 @@ const ENTRIES = 'entries';
 const FINAL = 'final';
 
 /** Турнір збірних або єврокубок: етапи від відбору до фіналу. */
-export function EventScreen({ eventId, state, dispatch, onTeam, ask, openTable = 0 }: Props) {
+export function EventScreen({ eventId, state, dispatch, onTeam, ask, euroView, onMatches }: Props) {
   const def = eventDef(eventId);
   const event = eventOf(state, eventId);
   const isEuro = def.kind === 'euro';
@@ -55,8 +57,8 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, openTable =
   };
 
   useEffect(() => {
-    if (openTable) setSelected('l');
-  }, [openTable]);
+    if (euroView.n) setSelected(euroView.table ? 'l' : null);
+  }, [euroView.n]);
 
   const { uefa, fifa, events } = state;
   // Рейтинг рахується з матчів, тому не перебудовуємо його на кожен рендер.
@@ -108,7 +110,7 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, openTable =
       <div className="space-y-3">
         {locked && <p className="text-center text-xs text-slate-400">🔒 Етап завершено: наступний жереб уже проведено. Щоб змінити рахунок, скасуйте його.</p>}
         {stage.kind === 'groups' ? (
-          <GroupsView key={`${key}:${openTable}`} initial={openTable ? 'tables' : 'matches'} def={s} stage={stage} locked={locked} run={run} onTeam={onTeam} ask={ask} />
+          <GroupsView key={key} view={isEuro ? (euroView.table ? 'tables' : 'matches') : undefined} def={s} stage={stage} locked={locked} run={run} onTeam={onTeam} ask={ask} />
         ) : (
           <Bracket
             key={key}
@@ -232,7 +234,10 @@ export function EventScreen({ eventId, state, dispatch, onTeam, ask, openTable =
               type="button"
               role="tab"
               aria-selected={t.active}
-              onClick={() => setSelected(t.id)}
+              onClick={() => {
+                setSelected(t.id);
+                onMatches();
+              }}
               className={`flex min-h-14 min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-1 rounded-lg border px-0.5 text-[11px] leading-tight font-semibold active:scale-95 ${t.active ? 'border-emerald-400 bg-emerald-700 text-white' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
             >
               <span className={`size-2 rounded-full ${t.dot}`} />

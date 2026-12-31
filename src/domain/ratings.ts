@@ -239,9 +239,12 @@ export function fifaRanking(state: GameState): RankingRow[] {
   );
 }
 
+/** Версія правил у знімку «до»: знімок за старими правилами з новими балами не порівнюється. */
+export const SNAPSHOT_RULES = 2;
+
 export function uefaRanking(state: GameState): RankingRow[] {
   const totals = uefaTotals(state);
-  const { before } = state.uefa;
+  const before = state.uefa.rules === SNAPSHOT_RULES ? state.uefa.before : null;
   return ranking(
     clubs.map((t) => t.id),
     (id) => totals[id] ?? 0,

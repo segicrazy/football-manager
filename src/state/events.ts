@@ -1,4 +1,5 @@
 // Дії з турнірами збірних і єврокубками та перерахунок рейтингів після кожної зміни.
+import { countryTable, latestCountryYear, uefaSnapshot } from '../domain/countryRanking';
 import { eventDef, EVENTS } from '../data/events';
 import { autoAll, type RandomScore } from '../domain/autoplay';
 import {
@@ -19,7 +20,7 @@ import {
 import { allocate, type CupId } from '../domain/access';
 import { addEvent } from '../domain/countryRanking';
 import { winnerOf, emptyTie } from '../domain/cup';
-import { euroPoints, fifaPoints, syncFifa, uefaTotals } from '../domain/ratings';
+import { euroPoints, fifaPoints, SNAPSHOT_RULES, syncFifa, uefaTotals } from '../domain/ratings';
 import type { EuroEntries, EventState, GameState, GroupsStage, Stage } from '../domain/types';
 import { getTeam } from '../data';
 import { reduceCup, type Action } from './reducer';
@@ -177,6 +178,9 @@ function withQualifying(state: GameState, from: number, randomScore: RandomScore
   return { ...next, events };
 }
 
+const standing = (state: GameState) =>
+  JSON.stringify([uefaTotals(state), countryTable(state, latestCountryYear(state)).map((r) => [r.id, r.total])]);
+
 /** Тур, до якого належить дія: рейтинги порівнюються зі станом перед ним. */
 function markOf(event: EventState, op: EventOp): string {
   const base = `${event.id}:${event.edition}:`;
@@ -211,11 +215,11 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
       return { ...from, events, fifa: { points: synced.points, before, mark: moment } };
     }
     const next = { ...from, events: { ...from.events, [id]: event } };
-    const old = uefaTotals(from);
-    const totals = uefaTotals(next);
-    if (Object.keys({ ...old, ...totals }).every((team) => (old[team] ?? 0) === (totals[team] ?? 0))) return next;
-    const before = from.uefa.mark === moment ? from.uefa.before : old;
-    return { ...next, uefa: { ...from.uefa, before, mark: moment } };
+    // Той самий тур — знімок «до» лишається.
+    if (from.uefa.mark === moment && from.uefa.rules === SNAPSHOT_RULES) return next;
+    // Країновий коефіцієнт росте й там, де клубні бали не змінюються (кваліфікація), тому дивимось на обидва.
+    if (standing(from) === standing(next)) return next;
+    return { ...next, uefa: { ...from.uefa, ...uefaSnapshot(from), mark: moment } };
   };
 
   const draw = (from: GameState, stageId: string): GameState => {
@@ -358,7 +362,7 @@ export function reduceEvent(state: GameState, { id, op }: EventAction, randomSco
       for (const [team, points] of Object.entries(euroPoints(current))) season[team] = (season[team] ?? 0) + points;
       const seasons = { ...state.uefa.seasons, [current.edition]: season };
       const countries = { ...state.uefa.countries, [current.edition]: addEvent(state.uefa.countries[current.edition] ?? {}, current) };
-      return { ...state, events, eventHistory, uefa: { seasons, countries, before: uefaTotals(state), mark } };
+      return { ...state, events, eventHistory, uefa: { seasons, countries, ...uefaSnapshot(state), mark } };
     }
 
     default: {

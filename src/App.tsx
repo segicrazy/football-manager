@@ -64,8 +64,8 @@ export default function App({ loaded }: { loaded: Loaded }) {
   const [home, setHome] = useState<HomeSelection>({ mode: 'real', category: 'clubs' });
   const [creating, setCreating] = useState(false);
   const [teamId, setTeamId] = useState<string | null>(null);
-  /** Зростає щоразу, коли з панелі просять таблицю відкритого єврокубка. */
-  const [tableRequest, setTableRequest] = useState(0);
+  /** «Матчі» чи «Таблиця» відкритого єврокубка; n росте з кожним натисканням панелі. */
+  const [euroView, setEuroView] = useState({ table: false, n: 0 });
   /** Чи обрано лігу або турнір; повернення на Головну скидає вибір. */
   const [picked, setPicked] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -156,9 +156,17 @@ export default function App({ loaded }: { loaded: Loaded }) {
 
   const go = (next: Tab, fromNav = false) => {
     setTab(next);
-    setTableRequest(0);
+    setEuroView({ table: false, n: 0 });
     if (next === 'home') setPicked(false);
     else if (!fromNav && (next === 'matches' || next === 'table' || next === 'cup')) setPicked(true);
+    document.getElementById('scroller')?.scrollTo({ top: 0 });
+  };
+
+  // У єврокубку «Матчі» й «Таблиця» панелі стосуються його самого, як у лізі — ліги.
+  const inEuro = tab === 'event' && eventDef(eventId).kind === 'euro';
+  const euroTab = inEuro ? (euroView.table ? 'table' : 'matches') : null;
+  const openEuroView = (id: 'matches' | 'table') => {
+    setEuroView((v) => ({ table: id === 'table', n: v.n + 1 }));
     document.getElementById('scroller')?.scrollTo({ top: 0 });
   };
 
@@ -318,7 +326,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             { id: 'stats' as const, label: 'Статистика', active: tab === 'stats' },
             { id: 'history' as const, label: 'Історія', active: tab === 'history' },
           ].map((item) => (
-            <button key={item.id} type="button" onClick={() => go(item.id, true)} aria-current={item.active ? 'page' : undefined} className={`btn ${item.active ? 'btn-primary' : ''}`}>
+            <button key={item.id} type="button" onClick={() => (inEuro && item.id === 'matches' ? openEuroView('matches') : go(item.id, true))} aria-current={item.active ? 'page' : undefined} className={`btn ${item.active ? 'btn-primary' : ''}`}>
               {item.label}
             </button>
           ))}
@@ -532,7 +540,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
         )}
         {tab === 'history' && <HistoryScreen state={state} dispatch={dispatch} />}
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
-        {tab === 'event' && <EventScreen eventId={eventId} openTable={tableRequest} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
+        {tab === 'event' && <EventScreen eventId={eventId} euroView={euroView} onMatches={() => setEuroView((v) => ({ ...v, table: false }))} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>
       </div>
       </div>
@@ -543,10 +551,8 @@ export default function App({ loaded }: { loaded: Loaded }) {
             key={id}
             type="button"
             onClick={() => {
-              // У єврокубку «Таблиця» — це його загальна таблиця, а не вибір ліги.
-              if (id === 'table' && tab === 'event' && eventDef(eventId).kind === 'euro') {
-                setTableRequest((n) => n + 1);
-                document.getElementById('scroller')?.scrollTo({ top: 0 });
+              if (inEuro && (id === 'matches' || id === 'table')) {
+                openEuroView(id);
                 return;
               }
               // Вхід із панелі завжди показує всі команди та всі країни.
@@ -554,10 +560,10 @@ export default function App({ loaded }: { loaded: Loaded }) {
               if (id === 'home') setHome((h) => ({ ...h, filter: undefined }));
               go(id, true);
             }}
-            aria-current={navTab === id ? 'page' : undefined}
-            className={`flex h-16 min-w-0 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${navTab === id ? 'text-emerald-400' : 'text-slate-400'}`}
+            aria-current={(euroTab ?? navTab) === id ? 'page' : undefined}
+            className={`flex h-16 min-w-0 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${(euroTab ?? navTab) === id ? 'text-emerald-400' : 'text-slate-400'}`}
           >
-            <span className={`rounded-full px-2.5 text-xl transition-colors ${navTab === id ? 'bg-emerald-500/20' : ''}`}>{icon}</span>
+            <span className={`rounded-full px-2.5 text-xl transition-colors ${(euroTab ?? navTab) === id ? 'bg-emerald-500/20' : ''}`}>{icon}</span>
             {label}
           </button>
         ))}

@@ -1,10 +1,8 @@
-import { TeamCrest } from '../../components/TeamCrest';
 import { getTeam, teams } from '../../data';
-import { COUNTRIES } from '../../data/countries';
-import { CONFEDERATIONS } from '../../data/nations';
 import { stageName } from '../../domain/cup';
 import { seasonLabel } from '../../domain/season';
 import { CompareCard } from './CompareCard';
+import { TeamPicker } from './TeamPicker';
 import { headToHead, statsOwnTeams, summaryOnlySeasons, type GameEntry } from '../../domain/stats';
 import type { GameState } from '../../domain/types';
 
@@ -49,29 +47,8 @@ export function H2HView({ state, a: savedA, b: savedB, onChange }: Props) {
   const known = (id: string) => (options.some((t) => t.id === id) ? id : '');
   const a = known(savedA);
   const b = known(savedB);
-  const groups = [
-    ...COUNTRIES.map((c) => ({ label: c.name, list: options.filter((t) => t.country === c.id) })),
-    ...CONFEDERATIONS.map((c) => ({ label: `Збірні · ${c.name}`, list: options.filter((t) => t.confederation === c.id) })),
-    { label: 'Власні команди', list: options.filter((t) => !t.country && !t.confederation) },
-  ].filter((g) => g.list.length > 0);
-
   const select = (label: string, value: string, other: string, set: (id: string) => void) => (
-    <label className="flex min-w-0 flex-col items-center gap-2">
-      <span className="text-xs text-slate-400">{label}</span>
-      {value ? <TeamCrest team={getTeam(value)} size={56} /> : <span className="size-14 rounded-full border border-dashed border-slate-600" />}
-      <select className="field w-full min-w-0 !px-2 text-sm" value={value} onChange={(e) => set(e.target.value)}>
-        <option value="">— оберіть —</option>
-        {groups.map((g) => (
-          <optgroup key={g.label} label={g.label}>
-            {g.list.map((t) => (
-              <option key={t.id} value={t.id} disabled={t.id === other}>
-                {t.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <TeamPicker title={label} options={options} value={value} other={other} moves={state.moves} onPick={set} />
   );
 
   const result = a && b && a !== b ? headToHead(state, a, b) : null;

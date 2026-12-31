@@ -252,6 +252,10 @@ export interface UefaRating {
   countries: Record<string, Record<string, [number, number]>>;
   /** Коефіцієнти клубів до останнього перерахунку. */
   before: Record<string, number> | null;
+  /** Місця країн на той самий момент. */
+  countryRanks?: Record<string, number>;
+  /** За якими правилами очок зроблено знімок. */
+  rules?: number;
   mark: string;
 }
 

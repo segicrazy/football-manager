@@ -2,7 +2,7 @@
 import { teams } from '../data';
 import { ASSOCIATIONS, FIRST_YEAR, LAST_REAL_YEAR } from '../data/coefficients';
 import { EVENTS } from '../data/events';
-import { euroPoints } from './ratings';
+import { euroPoints, SNAPSHOT_RULES, uefaTotals } from './ratings';
 import type { EventState, GameState } from './types';
 
 /** Сума балів клубів країни та кількість її клубів у сезоні. */
@@ -53,7 +53,7 @@ export interface CountryRow {
   /** П'ять сезонів вікна, від старішого. */
   seasons: number[];
   total: number;
-  /** Зміна місця відносно стартової таблиці. */
+  /** Зміна місця після останнього туру чи перерахунку. */
   move: number;
 }
 
@@ -65,5 +65,15 @@ export function countryTable(state: GameState, lastYear: number): CountryRow[] {
     const seasons = years.map((y) => (y > LAST_REAL_YEAR ? (earned.get(y)![id] ?? 0) : (points[y - FIRST_YEAR] ?? 0)));
     return { id, name, base, seasons, total: Math.round(seasons.reduce((s, v) => s + v, 0) * 1000) / 1000 };
   }).sort((x, y) => y.total - x.total || x.base - y.base);
-  return rows.map(({ base, ...row }, i) => ({ ...row, rank: i + 1, move: base - i }));
+  const previous = state.uefa.rules === SNAPSHOT_RULES ? state.uefa.countryRanks : null;
+  return rows.map(({ base: _base, ...row }, i) => ({ ...row, rank: i + 1, move: previous?.[row.id] ? previous[row.id] - (i + 1) : 0 }));
+}
+
+/** Знімок клубного й країнового рейтингів: стрілочки показують зміну саме від нього. */
+export function uefaSnapshot(state: GameState) {
+  return {
+    before: uefaTotals(state),
+    countryRanks: Object.fromEntries(countryTable(state, latestCountryYear(state)).map((r) => [r.id, r.rank])),
+    rules: SNAPSHOT_RULES,
+  };
 }
