@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useState, type Dispatch } from 'react';
+import { doubles, honours } from '../../domain/honours';
+import { YearAward } from '../history/HallOfFame';
+import type { Action } from '../../state/reducer';
 import { EventIcon } from '../../components/EventIcon';
 import { Modal } from '../../components/Modal';
 import { StrengthShift } from '../../components/Strength';
@@ -112,8 +115,9 @@ function AllWinners({ countries }: { countries: CountryWinners[] }) {
   );
 }
 
-export function SeasonReviewModal({ state, year, onClose }: { state: GameState; year: number; onClose: () => void }) {
+export function SeasonReviewModal({ state, year, dispatch, onClose }: { state: GameState; year: number; dispatch: Dispatch<Action>; onClose: () => void }) {
   const review = seasonReview(state, year);
+  const combos = doubles(honours(state)).filter((d) => d.year === year);
   const changes = strengthChanges(state, year);
   const top = TOP_LEAGUES.map((id) => {
     const country = COUNTRIES.find((c) => c.id === id)!;
@@ -158,6 +162,19 @@ export function SeasonReviewModal({ state, year, onClose }: { state: GameState; 
       >
         📤 Поділитися картинкою
       </button>
+
+      <YearAward state={state} dispatch={dispatch} kind="clubs" year={year} />
+
+      {combos.length > 0 && (
+        <ul className="space-y-1" aria-label="Дублі та требли">
+          {combos.map((d) => (
+            <li key={d.teamId} className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-400/10 px-3">
+              <Club id={d.teamId} />
+              <span className="shrink-0 text-sm font-bold text-amber-300">{d.treble ? '🌟 Требл' : '✨ Дубль'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <AllWinners countries={review.countries} />
 

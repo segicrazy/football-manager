@@ -299,4 +299,6 @@ export interface GameState {
   fifa: FifaRating;
   uefa: UefaRating;
   superCups?: SuperCups;
+  /** Клуб і збірна року: рік → команда. */
+  awards?: { clubs: Record<string, string>; nations: Record<string, string> };
 }

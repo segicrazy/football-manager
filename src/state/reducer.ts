@@ -65,6 +65,8 @@ export type Action =
   | { type: 'uefaSuperAuto'; year: number }
   | { type: 'uefaSuperPens'; year: number }
   | { type: 'uefaSuperClear'; year: number }
+  /** Переможець нагороди року, обраний з п'ятірки. */
+  | { type: 'award'; kind: 'clubs' | 'nations'; year: number; teamId: string }
   | { type: 'setStrength'; teamId: string; value: number | null }
   /** Фіксує вильоти й підвищення та складає стики. */
   | { type: 'endSeason' }
@@ -598,6 +600,11 @@ export function reducer(state: GameState, action: Action): GameState {
     case 'uefaSuperPens':
     case 'uefaSuperClear':
       return asOneUpdate(state, playUefaSuper(state, action));
+
+    case 'award': {
+      const awards = state.awards ?? { clubs: {}, nations: {} };
+      return { ...state, awards: { ...awards, [action.kind]: { ...awards[action.kind], [action.year]: action.teamId } } };
+    }
 
     case 'toggleFavorite': {
       const { countryId } = action;

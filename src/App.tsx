@@ -23,6 +23,7 @@ import { HistoryScreen } from './features/history/HistoryScreen';
 import { HomeScreen, type HomeSelection } from './features/home/HomeScreen';
 import { RoundPanel } from './features/league/RoundPanel';
 import { SeasonReviewModal } from './features/review/SeasonReview';
+import { DoubleWatch } from './components/DoubleWatch';
 import { CalendarScreen } from './features/calendar/CalendarScreen';
 import { CareerScreen } from './features/career/CareerScreen';
 import { Celebration } from './components/Celebration';
@@ -538,7 +539,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
             </span>
           </button>
         )}
-        {tab === 'history' && <HistoryScreen state={state} dispatch={dispatch} />}
+        {tab === 'history' && <HistoryScreen state={state} dispatch={dispatch} onTeam={setTeamId} />}
         {tab === 'rankings' && <RankingsScreen state={state} view={rankingView} onView={setRankingView} onTeam={setTeamId} />}
         {tab === 'event' && <EventScreen eventId={eventId} euroView={euroView} onMatches={() => setEuroView((v) => ({ ...v, table: false }))} state={state} dispatch={dispatch} onTeam={setTeamId} ask={ask} />}
       </main>
@@ -619,7 +620,8 @@ export default function App({ loaded }: { loaded: Loaded }) {
           onClose={() => setSearching(false)}
         />
       )}
-      {reviewing !== null && <SeasonReviewModal state={state} year={reviewing} onClose={() => setReviewing(null)} />}
+      <DoubleWatch state={state} />
+      {reviewing !== null && <SeasonReviewModal state={state} year={reviewing} dispatch={dispatch} onClose={() => setReviewing(null)} />}
 
       {question && (
         <Modal title="Підтвердження" onClose={() => setQuestion(null)}>

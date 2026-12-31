@@ -10,6 +10,7 @@ import { eventDef } from '../../data/events';
 import { editionLabel } from '../../domain/event';
 import { seasonLabel } from '../../domain/season';
 import { firstChampions, records } from '../../domain/records';
+import { HallOfFame, Museum } from './HallOfFame';
 import type { GameState, SeasonSummary } from '../../domain/types';
 
 function Winner({ title, teamId }: { title: string; teamId: string | null }) {
@@ -93,7 +94,31 @@ function DeleteSeason({ season, dispatch, onClose }: { season: SeasonSummary; di
   );
 }
 
-export function HistoryScreen({ state, dispatch }: { state: GameState; dispatch: Dispatch<Action> }) {
+type View = 'archive' | 'hall' | 'museum';
+
+export function HistoryScreen({ state, dispatch, onTeam }: { state: GameState; dispatch: Dispatch<Action>; onTeam: (teamId: string) => void }) {
+  const [view, setView] = useState<View>('archive');
+  return (
+    <div className="space-y-3">
+      <div className="segmented mx-auto max-w-2xl grid-cols-3">
+        {([['archive', 'Архів'], ['hall', 'Зала слави'], ['museum', 'Музей']] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'archive' ? (
+        <Archive state={state} dispatch={dispatch} />
+      ) : (
+        <div className="mx-auto max-w-2xl">
+          {view === 'hall' ? <HallOfFame state={state} dispatch={dispatch} onTeam={onTeam} /> : <Museum state={state} initial={state.career?.teamId ?? null} onTeam={onTeam} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Archive({ state, dispatch }: { state: GameState; dispatch: Dispatch<Action> }) {
   const { history, eventHistory: events } = state;
   const [doomed, setDoomed] = useState<SeasonSummary | null>(null);
   if (history.length === 0 && events.length === 0) {

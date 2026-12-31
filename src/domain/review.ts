@@ -1,9 +1,10 @@
 // Зведення по сезону, трофеї клубу та найпринциповіший матч туру.
-import { getLeague, getTeam, teams } from '../data';
+import { getLeague, getTeam } from '../data';
 import { COUNTRIES, type CountryDef } from '../data/countries';
 import { eventDef, EVENTS } from '../data/events';
 import { cupWinner } from './cup';
 import { eventWinner } from './event';
+import { honours, type HonourKind } from './honours';
 import { euroPoints, uefaTotals } from './ratings';
 import { isLeagueComplete, seasonLeague, summarizeSeason } from './season';
 import type { GameState, Match, SeasonSummary } from './types';
@@ -149,40 +150,26 @@ export interface Trophy {
   count: number;
 }
 
-const EVENT_TROPHY: Record<string, [string, string]> = {
-  ucl: ['⭐', 'Ліга чемпіонів'],
-  uel: ['🟠', 'Ліга Європи'],
-  uecl: ['🟢', 'Ліга конференцій'],
+const TROPHY_ICON: Record<HonourKind, string> = {
+  league: '🏆',
+  cup: '🥇',
+  supercup: '🥈',
+  ucl: '⭐',
+  uel: '🟠',
+  uecl: '🟢',
+  usc: '🏵️',
+  'world-cup': '🌍',
+  continental: '🎖️',
+  nations: '🛡️',
 };
 
 /** Усі трофеї команди за історію збереження. */
 export function trophies(state: GameState, teamId: string): Trophy[] {
-  const isNation = teams.get(teamId)?.confederation !== undefined;
   const found = new Map<string, Trophy>();
-  const add = (icon: string, name: string) => {
-    const old = found.get(name);
-    found.set(name, { icon, name, count: (old?.count ?? 0) + 1 });
-  };
-  for (const s of finishedSeasons(state)) if (s.championId === teamId) add('🏆', 'Чемпіонство');
-  // Кубки й Суперкубки зараховуються, щойно зіграний фінал, навіть коли ліга ще триває.
-  for (const s of state.history) {
-    if (s.cupWinnerId === teamId) add('🥇', 'Кубок');
-    for (const winner of Object.values(s.otherCups ?? {})) if (winner === teamId) add('🥇', 'Кубок');
-    if (s.superCup?.winnerId === teamId) add('🥈', 'Суперкубок');
-  }
-  for (const season of Object.values(state.seasons)) {
-    const country = COUNTRIES.find((c) => c.leagueId === season.leagueId)!;
-    for (const def of country.cups) if (cupWinner(season.cups[def.id]) === teamId) add('🥇', 'Кубок');
-    const summary = summarizeSeason(seasonLeague(season), season);
-    if (summary?.superCup?.winnerId === teamId) add('🥈', 'Суперкубок');
-  }
-  const wins = [
-    ...state.eventHistory.flatMap((s) => (s.winnerId === teamId ? [s.eventId] : [])),
-    ...Object.values(state.events).flatMap((e) => (eventWinner(eventDef(e.id), e) === teamId ? [e.id] : [])),
-  ];
-  for (const id of wins) {
-    const [icon, name] = EVENT_TROPHY[id] ?? [isNation ? '🌍' : eventDef(id).icon, eventDef(id).name];
-    add(icon, name);
+  for (const h of honours(state)) {
+    if (h.teamId !== teamId) continue;
+    const old = found.get(h.name);
+    found.set(h.name, { icon: TROPHY_ICON[h.kind], name: h.name, count: (old?.count ?? 0) + 1 });
   }
   return [...found.values()];
 }

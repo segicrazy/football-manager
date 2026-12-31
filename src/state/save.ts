@@ -443,6 +443,10 @@ export function deserialize(text: string): GameState {
     !Array.isArray(state.eventHistory) ||
     !state.eventHistory.every(isEventSummary) ||
     !hasRatings(state) ||
+    !(
+      state.awards === undefined ||
+      (isObject(state.awards) && [state.awards.clubs, state.awards.nations].every((list) => isObject(list) && Object.values(list).every((id) => typeof id === 'string' && isTeam(id))))
+    ) ||
     !(state.superCups === undefined || (isObject(state.superCups) && Object.values(state.superCups).every(isTie))) ||
     !isObject(state.strengths) ||
     !isObject(state.calendar) ||
