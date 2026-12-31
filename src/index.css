@@ -171,3 +171,55 @@ html.typing dialog {
 html.typing #bottom-nav {
   display: none;
 }
+
+/* Світла тема: та сама шкала навиворіт, акцентні кольори темніші, щоб читались на білому. */
+html.light {
+  color-scheme: light;
+  --color-slate-100: #0b1a24;
+  --color-slate-200: #1a2c39;
+  --color-slate-300: #31475a;
+  --color-slate-400: #4b6272;
+  --color-slate-500: #5f7786;
+  --color-slate-600: #9db0ba;
+  --color-slate-700: #cfdae0;
+  --color-slate-800: #e6edf0;
+  --color-slate-900: #ffffff;
+  --color-slate-950: #f1f5f7;
+  --color-amber-200: #854d0e;
+  --color-amber-300: #a16207;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-950: #ffe4e6;
+  --color-red-400: #dc2626;
+  --color-sky-400: #0ea5e9;
+}
+html.light .btn-primary {
+  color: #fff;
+}
+
+/* Великий шрифт: уся шкала rem і дрібні підписи, задані в пікселях. */
+html.big-text {
+  font-size: 18px;
+}
+html.big-text .text-\[10px\],
+html.big-text .text-\[11px\] {
+  font-size: 13px;
+}
+html.big-text .text-\[13px\] {
+  font-size: 15px;
+}
+html.big-text .text-\[15px\] {
+  font-size: 16px;
+}
+
+html.no-anim *,
+html.no-anim *::before,
+html.no-anim *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html.no-anim .confetti {
+  display: none;
+}

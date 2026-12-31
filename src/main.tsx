@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { cacheTeamImages } from './state/images';
+import { applyPrefs, followSystemTheme } from './state/prefs';
 import { loadState } from './state/save';
 import { applyTheme } from './theme';
 
 applyTheme();
+applyPrefs();
+followSystemTheme();
 
 const root = createRoot(document.getElementById('root')!);
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getTeam } from '../data';
+import { prefs } from '../state/prefs';
 import { Modal } from './Modal';
 import { TeamCrest } from './TeamCrest';
 
@@ -12,6 +13,11 @@ export interface DrawnBall {
 export function DrawCeremony({ title, balls, onClose }: { title: string; balls: DrawnBall[]; onClose: () => void }) {
   const [shown, setShown] = useState(0);
   const done = shown >= balls.length;
+  // Без анімацій жереб одразу видно в таблицях: урочистість не потрібна.
+  const skip = prefs().noAnimations;
+  useEffect(() => {
+    if (skip) onClose();
+  }, [skip, onClose]);
   useEffect(() => {
     if (done) return;
     const timer = setTimeout(() => setShown((n) => n + 1), balls.length > 32 ? 300 : 550);
@@ -20,6 +26,7 @@ export function DrawCeremony({ title, balls, onClose }: { title: string; balls: 
   const boxes = [...new Set(balls.map((b) => b.box))];
   const last = balls[shown - 1];
 
+  if (skip) return null;
   return (
     <Modal title={title} onClose={onClose}>
       <div className="sticky top-0 z-[1] flex h-20 flex-col items-center justify-center gap-1 rounded-xl bg-slate-800" aria-live="polite">

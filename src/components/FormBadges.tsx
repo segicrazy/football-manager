@@ -2,7 +2,7 @@ import type { Result } from '../domain/standings';
 
 export const RESULT: Record<Result, { letter: string; className: string; label: string }> = {
   W: { letter: 'В', className: 'bg-green-600 text-white', label: 'перемога' },
-  D: { letter: 'Н', className: 'bg-amber-400 text-slate-950', label: 'нічия' },
+  D: { letter: 'Н', className: 'bg-amber-400 text-black', label: 'нічия' },
   L: { letter: 'П', className: 'bg-red-600 text-white', label: 'поразка' },
 };
 

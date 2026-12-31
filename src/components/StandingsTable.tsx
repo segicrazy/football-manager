@@ -6,10 +6,10 @@ import { TeamCrest } from './TeamCrest';
 /** Квадратний бейдж позиції: колір зони з достатнім контрастом до цифри. */
 const ZONE_COLOR: Record<ZoneId, string> = {
   champions: 'bg-[#1D4E89] text-white',
-  qualification: 'bg-sky-400 text-slate-950',
+  qualification: 'bg-sky-400 text-black',
   knockout: 'bg-[#0099DB] text-white',
   europe: 'bg-[#7F1734] text-white',
-  conference: 'bg-[#C28F14] text-slate-950',
+  conference: 'bg-[#C28F14] text-black',
   playoff: 'bg-[#A61C1C] text-white',
   relegation: 'bg-[#E53935] text-white',
 };
@@ -100,7 +100,7 @@ export function StandingsTable({ rows, zones = [], title, legend = true, onTeam,
                   <TeamCrest team={team} size={26} />
                   <span className={`min-w-0 truncate py-1 font-semibold tracking-tight whitespace-nowrap ${(team.short ?? team.name).length > 14 ? 'text-[13px]' : 'text-[15px]'}`}>{team.short ?? team.name}</span>
                   {marks?.get(row.teamId) === 'champion' && (
-                    <span className="shrink-0 rounded bg-amber-400 px-1 text-[10px] font-bold text-slate-950" title="Достроковий чемпіон">
+                    <span className="shrink-0 rounded bg-amber-400 px-1 text-[10px] font-bold text-black" title="Достроковий чемпіон">
                       Ч
                     </span>
                   )}

@@ -41,6 +41,7 @@ import { RankingsScreen, type RankingView } from './features/rankings/RankingsSc
 import { Settings } from './features/settings/Settings';
 import { StatsScreen, type StatsSelection } from './features/stats/StatsScreen';
 import type { Loaded } from './state/save';
+import { prefs } from './state/prefs';
 import { activeCustom, customRounds, strengthOf, totalRounds } from './state/reducer';
 import { eventOf } from './state/events';
 import { useGame } from './state/useGame';
@@ -59,7 +60,7 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
 
 export default function App({ loaded }: { loaded: Loaded }) {
   const { state, season, dispatch, saveFailed, undoLabel, revert, dismissUndo } = useGame(loaded);
-  const [tab, setTab] = useState<Tab>('home');
+  const [tab, setTab] = useState<Tab>(() => (prefs().start === 'calendar' ? 'calendar' : prefs().start === 'league' ? 'table' : 'home'));
   const [eventId, setEventId] = useState('world-cup');
   const [rankingView, setRankingView] = useState<RankingView>('fifa');
   const [cupView, setCupView] = useState<CupView>('');
@@ -69,7 +70,7 @@ export default function App({ loaded }: { loaded: Loaded }) {
   /** «Матчі» чи «Таблиця» відкритого єврокубка; n росте з кожним натисканням панелі. */
   const [euroView, setEuroView] = useState({ table: false, n: 0 });
   /** Чи обрано лігу або турнір; повернення на Головну скидає вибір. */
-  const [picked, setPicked] = useState(false);
+  const [picked, setPicked] = useState(() => prefs().start === 'league');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const [reviewing, setReviewing] = useState<number | null>(null);

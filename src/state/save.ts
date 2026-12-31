@@ -8,12 +8,28 @@ import { syncFifa } from '../domain/ratings';
 import { scheduleId } from '../domain/schedule';
 import type { CustomTournament, EventState, EventSummary, GameRecord, GameState, Match, Season, SeasonSummary, Tie } from '../domain/types';
 import { customTeamsOf, initialState } from './reducer';
+import { addCopy, listCopies, readSlots, slotKey, STORAGE_KEY } from './slots';
 import { idbStore, localStore, type Store } from './storage';
+
+/** Ключ відкритої гри; міняється лише перезавантаженням застосунку. */
+let activeKey = STORAGE_KEY;
+let activeSlot = 'main';
+
+export const currentSlot = () => activeSlot;
+
+/** Автокопія перед дією, яку хочеться вміти відкотити. */
+export const snapshot = (state: GameState, label: string) => addCopy(activeSlot, serialize(state, 0), label);
+
+/** Копія раз на добу під час запуску. */
+export async function dailySnapshot(state: GameState): Promise<void> {
+  const [newest] = await listCopies(activeSlot);
+  if (!newest || Date.now() - newest.at > 24 * 60 * 60 * 1000) await snapshot(state, 'Щоденна копія');
+}
 
 const APP = 'football-manager';
 /** 2: Кубок, Суперкубок, архів. 3: матчі в архіві, сила команд. 4: кілька країн і кубків, конструктор. 5: участь конструктора в статистиці, стислі матчі. 6: турніри збірних, єврокубки, рейтинги, стислі архіви. 7: склади ліг за сезонами, переходи між дивізіонами, рейтинги з нуля. 8: усі асоціації УЄФА, обране, стислі матчі сезонів, реальний жереб єврокубків 2026/27. */
 const VERSION = 9;
-const STORAGE_KEY = `${APP}:save`;
+
 
 export function serialize(state: GameState, indent = 2): string {
   const packed = {
@@ -513,13 +529,18 @@ export async function loadState(stores: Stores = browserStores): Promise<Loaded>
   let indexed = true;
   let text: string | null = null;
   try {
-    text = await stores.main.get(STORAGE_KEY);
+    activeSlot = (await readSlots(stores.main)).active;
+    activeKey = slotKey(activeSlot);
+    text = (await stores.main.get(activeKey)) || null;
   } catch (error) {
     if (await quietly(stores.legacy.get(MOVED_KEY))) throw error;
     console.error('IndexedDB недоступна', error);
     indexed = false;
+    activeSlot = 'main';
+    activeKey = STORAGE_KEY;
   }
-  text ??= await quietly(stores.legacy.get(STORAGE_KEY));
+  // Старе місце в localStorage стосується лише першої гри.
+  if (activeSlot === 'main') text ??= await quietly(stores.legacy.get(STORAGE_KEY));
   if (!text) return { state: initialState(), indexed };
 
   const target = indexed ? stores.main : stores.legacy;
@@ -527,12 +548,12 @@ export async function loadState(stores: Stores = browserStores): Promise<Loaded>
     const state = deserialize(text);
     registerCustomTeams(customTeamsOf(state));
     const { version } = JSON.parse(text);
-    if (version !== VERSION) await quietly(target.set(`${STORAGE_KEY}:v${version}-backup`, text));
+    if (version !== VERSION) await quietly(target.set(`${activeKey}:v${version}-backup`, text));
     return { state, indexed };
   } catch (error) {
     console.error('Не вдалося прочитати сейв', error);
     // Копія зіпсованого сейву, щоб автозбереження його не затерло.
-    await quietly(target.set(`${STORAGE_KEY}:broken`, text));
+    await quietly(target.set(`${activeKey}:broken`, text));
     return { state: initialState(), indexed };
   }
 }
@@ -540,12 +561,12 @@ export async function loadState(stores: Stores = browserStores): Promise<Loaded>
 export async function storeState(state: GameState, indexed: boolean, stores: Stores = browserStores): Promise<boolean> {
   try {
     // Без відступів: архів із матчами росте.
-    await (indexed ? stores.main : stores.legacy).set(STORAGE_KEY, serialize(state, 0));
+    await (indexed ? stores.main : stores.legacy).set(activeKey, serialize(state, 0));
   } catch (error) {
     console.error('Не вдалося зберегти', error);
     return false;
   }
-  if (indexed) await quietly(stores.legacy.set(MOVED_KEY, '1'));
+  if (indexed && activeKey === STORAGE_KEY) await quietly(stores.legacy.set(MOVED_KEY, '1'));
   return true;
 }
 

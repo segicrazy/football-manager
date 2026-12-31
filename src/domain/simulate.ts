@@ -7,13 +7,22 @@ const AWAY_BASE = 1.12;
 const STRENGTH_FACTOR = 0.028;
 const PENALTY_RATE = 0.75;
 
+/** «Більше сенсацій»: сила важить менше, а голів трохи більше. */
+export type SimulationStyle = 'real' | 'wild';
+let style: SimulationStyle = 'real';
+export const setSimulationStyle = (next: SimulationStyle) => {
+  style = next;
+};
+
 export function expectedGoals(homeStrength: number, awayStrength: number, neutral = false): [number, number] {
   const diff = homeStrength - awayStrength;
   const clamp = (x: number) => Math.min(4, Math.max(0.2, x));
   const base = (HOME_BASE + AWAY_BASE) / 2;
+  const factor = style === 'wild' ? STRENGTH_FACTOR * 0.55 : STRENGTH_FACTOR;
+  const pace = style === 'wild' ? 1.2 : 1;
   return [
-    clamp((neutral ? base : HOME_BASE) * Math.exp(STRENGTH_FACTOR * diff)),
-    clamp((neutral ? base : AWAY_BASE) * Math.exp(-STRENGTH_FACTOR * diff)),
+    clamp(pace * (neutral ? base : HOME_BASE) * Math.exp(factor * diff)),
+    clamp(pace * (neutral ? base : AWAY_BASE) * Math.exp(-factor * diff)),
   ];
 }
 

@@ -26,7 +26,7 @@ export function MatchCard({ match, locked, onScore, onAuto, onClear, onEdit, fea
 
   const side = (key: 'home' | 'away', teamId: string, goals: number | null, rival: number | null) => {
     const team = getTeam(teamId);
-    const tone = !played ? 'font-medium' : goals! > rival! ? 'font-bold text-white' : goals! < rival! ? 'text-slate-500' : 'font-medium';
+    const tone = !played ? 'font-medium' : goals! > rival! ? 'font-bold text-slate-100' : goals! < rival! ? 'text-slate-500' : 'font-medium';
     return (
       <div className="flex h-9 items-center gap-2">
         <button type="button" onClick={onEdit} disabled={!onEdit} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default">

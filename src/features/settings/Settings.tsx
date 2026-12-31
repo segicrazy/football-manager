@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react';
 import type { Ask } from '../../components/ask';
 import { Modal } from '../../components/Modal';
+import { Games } from './Games';
+import { Preferences } from './Preferences';
 import { countryOf } from '../../data/countries';
 import type { GameState } from '../../domain/types';
 import type { Action } from '../../state/reducer';
@@ -68,6 +70,8 @@ export function Settings({ indexed, state, dispatch, ask, onClose }: Props) {
 
   return (
     <Modal title="Налаштування" onClose={onClose}>
+      <Preferences />
+      {indexed && <Games state={state} dispatch={dispatch} ask={ask} onStatus={setStatus} />}
       <button type="button" className="btn w-full" onClick={() => downloadSave(state)}>
         ⬇ Експортувати дані (JSON)
       </button>

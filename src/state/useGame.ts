@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { reducer, type Action } from './reducer';
 import type { GameState } from '../domain/types';
-import { storeState, type Loaded } from './save';
+import { dailySnapshot, snapshot, storeState, type Loaded } from './save';
 
 /** Окрема дія записується одразу; серія швидких — не частіше, ніж раз на стільки мілісекунд. */
 const SAVE_INTERVAL = 400;
@@ -50,6 +50,29 @@ function undoLabel(action: Action): string | null {
   return EVENT_MASS[op.type] ?? null;
 }
 
+/** Дії, перед якими робиться автокопія. */
+const RISKY: Partial<Record<Action['type'], string>> = {
+  newSeason: 'Перед новим сезоном',
+  newEuropeanSeason: 'Перед новим сезоном єврокубків',
+  finishCareerSeason: 'Перед підсумком сезону кар\'єри',
+  simulateAll: 'Перед симуляцією',
+  clearLeague: 'Перед скиданням ліги',
+  rewindLeague: 'Перед поверненням ліги назад',
+  deleteSeason: 'Перед видаленням сезону',
+  resetCustom: 'Перед скиданням турніру',
+  deleteCustom: 'Перед видаленням турніру',
+  load: 'Перед імпортом чи відновленням',
+};
+
+const riskyLabel = (action: Action): string | null =>
+  action.type !== 'event'
+    ? (RISKY[action.type] ?? null)
+    : action.op.type === 'newEdition' || action.op.type === 'newEuroSeason'
+      ? 'Перед новим розіграшем'
+      : action.op.type === 'reset'
+        ? 'Перед скиданням турніру'
+        : null;
+
 export function useGame(loaded: Loaded) {
   const [state, apply] = useReducer(reducer, loaded.state);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -62,10 +85,16 @@ export function useGame(loaded: Loaded) {
   /** Стан перед масовою дією: поки нічого іншого не змінено, її можна скасувати. */
   const [undo, setUndo] = useState<{ before: GameState; after: GameState | null; label: string } | null>(null);
   const dispatch = useRef((action: Action) => {
+    const risky = riskyLabel(action);
+    if (risky && loaded.indexed) void snapshot(latest.current, risky);
     const label = undoLabel(action);
     if (label) setUndo((u) => ({ before: u && !u.after ? u.before : latest.current, after: null, label }));
     apply(action);
   }).current;
+
+  useEffect(() => {
+    if (loaded.indexed) void dailySnapshot(latest.current).catch(() => {});
+  }, [loaded.indexed]);
 
   useEffect(() => {
     if (!undo) return;

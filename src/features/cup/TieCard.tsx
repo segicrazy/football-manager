@@ -44,7 +44,7 @@ export function TieCard({ tie, locked, onScore, onAuto, onAutoPens, onClear, onE
     const input = (field: ScoreField, label: string, order: number) => (
       <ScoreInput order={order} compact value={tie[field] ?? null} label={`${label}: ${name}`} disabled={!ready || locked} onChange={(v) => onScore(field, v)} />
     );
-    const tone = winner ? (winner === teamId ? 'font-bold text-white' : 'text-slate-500') : team ? 'font-medium' : 'text-slate-500';
+    const tone = winner ? (winner === teamId ? 'font-bold text-slate-100' : 'text-slate-500') : team ? 'font-medium' : 'text-slate-500';
     return (
       <div className="flex h-9 items-center gap-1">
         <button type="button" onClick={onEdit} disabled={!onEdit || locked} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default">
